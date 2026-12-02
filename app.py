@@ -1,5 +1,11 @@
-"""Leverage Signal dashboard — plain multi-part source (no zlib)."""
+"""Leverage Signal — zlib-packed body (EMA cross + stable)."""
 from pathlib import Path
-_n = 11
-_code = "".join(Path(__file__).with_name(f"_app_src_{i}.txt").read_text() for i in range(_n))
-exec(compile(_code, str(Path(__file__).with_name("app_body.py")), "exec"), {"__name__": "__main__", "__file__": str(Path(__file__).resolve())})
+import zlib, base64
+_root = Path(__file__).resolve().parent
+parts = sorted(_root.glob("_pack_*.txt"), key=lambda p: p.name)
+if parts:
+    _b = "".join(p.read_text().strip() for p in parts)
+    _code = zlib.decompress(base64.b64decode(_b)).decode("utf-8")
+else:
+    _code = "".join((_root / f"_app_src_{i}.txt").read_text() for i in range(11))
+exec(compile(_code, str(_root / "app_body.py"), "exec"), {"__name__": "__main__", "__file__": str(Path(__file__).resolve())})

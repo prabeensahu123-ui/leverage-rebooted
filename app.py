@@ -2,7 +2,7 @@
 from pathlib import Path
 import zlib, base64
 _root = Path(__file__).resolve().parent
-parts = sorted(_root.glob("_pack_*.txt"), key=lambda p: p.name)
+parts = sorted(_root.glob("_pack_*.txt"), key=lambda p: int(p.stem.split("_")[-1]))
 if parts:
     _b = "".join(p.read_text().strip() for p in parts)
     _code = zlib.decompress(base64.b64decode(_b)).decode("utf-8")

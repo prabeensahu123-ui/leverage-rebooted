@@ -153,129 +153,81 @@ def _macd_bias(closes):
     return "bull" if macd[-1] > sig else "bear"
 
 def _ema_series(closes, period):
-    if closes is None or len(closes) < period:
-        return None
+    if closes is None or len(closes) < period: return None
     c = np.asarray(closes, dtype=float)
     k = 2.0 / (period + 1.0)
-    out = np.empty(len(c))
-    out[0] = c[0]
+    out = np.empty(len(c)); out[0] = c[0]
     for i in range(1, len(c)):
-        out[i] = c[i] * k + out[i - 1] * (1.0 - k)
+        out[i] = c[i] * k + out[i-1] * (1.0 - k)
     return out
 
 def _ma_ema_cross(closes, lookback=3):
-    if closes is None or len(closes) < 25:
-        return "—"
-    e9 = _ema_series(closes, 9)
-    e21 = _ema_series(closes, 21)
-    if e9 is None or e21 is None:
-        return "—"
-    for i in range(-1, -lookback - 1, -1):
-        if abs(i) >= len(e9) or abs(i - 1) >= len(e9):
-            break
-        prev = e9[i - 1] - e21[i - 1]
-        curr = e9[i] - e21[i]
-        if prev <= 0 and curr > 0:
-            return "bull_cross"
-        if prev >= 0 and curr < 0:
-            return "bear_cross"
-    if e9[-1] > e21[-1]:
-        return "bull"
-    if e9[-1] < e21[-1]:
-        return "bear"
+    if closes is None or len(closes) < 25: return "—"
+    e9 = _ema_series(closes, 9); e21 = _ema_series(closes, 21)
+    if e9 is None or e21 is None: return "—"
+    for i in range(-1, -lookback-1, -1):
+        if abs(i) >= len(e9) or abs(i-1) >= len(e9): break
+        prev = e9[i-1] - e21[i-1]; curr = e9[i] - e21[i]
+        if prev <= 0 and curr > 0: return "bull_cross"
+        if prev >= 0 and curr < 0: return "bear_cross"
+    if e9[-1] > e21[-1]: return "bull"
+    if e9[-1] < e21[-1]: return "bear"
     return "—"
 
 def _pvt_series(closes, volumes):
-    if closes is None or volumes is None or len(closes) < 2 or len(volumes) != len(closes):
-        return None
-    c = np.asarray(closes, dtype=float)
-    v = np.asarray(volumes, dtype=float)
+    if closes is None or volumes is None or len(closes) < 2 or len(volumes) != len(closes): return None
+    c = np.asarray(closes, dtype=float); v = np.asarray(volumes, dtype=float)
     pvt = np.zeros(len(c))
     for i in range(1, len(c)):
-        prev = c[i - 1]
-        if prev > 0:
-            pvt[i] = pvt[i - 1] + v[i] * ((c[i] - prev) / prev)
-        else:
-            pvt[i] = pvt[i - 1]
+        prev = c[i-1]
+        pvt[i] = pvt[i-1] + (v[i] * ((c[i]-prev)/prev) if prev > 0 else 0)
     return pvt
 
 def _pvt_bias(closes, volumes, lookback=6):
     pvt = _pvt_series(closes, volumes)
-    if pvt is None or len(pvt) < lookback + 1:
-        return "—"
-    recent = pvt[-lookback:]
-    slope = float(recent[-1] - recent[0])
-    avg_v = float(np.mean(volumes[-lookback:])) if volumes else 1.0
-    if avg_v <= 0:
-        avg_v = 1.0
+    if pvt is None or len(pvt) < lookback+1: return "—"
+    slope = float(pvt[-1] - pvt[-lookback])
+    avg_v = float(np.mean(volumes[-lookback:])) or 1.0
     norm = slope / avg_v
-    if norm > 0.15:
-        return "rising"
-    if norm < -0.15:
-        return "falling"
+    if norm > 0.15: return "rising"
+    if norm < -0.15: return "falling"
     return "flat"
 
 def _volume_on_cross(closes, volumes, cross, avg_lookback=20):
-    if cross not in ("bull_cross", "bear_cross") or not volumes or len(volumes) < avg_lookback + 2:
-        return "—"
+    if cross not in ("bull_cross","bear_cross") or not volumes or len(volumes) < avg_lookback+2: return "—"
     vol_now = float(volumes[-1])
-    avg_vol = float(np.mean(volumes[-(avg_lookback + 1):-1]))
-    if avg_vol <= 0:
-        return "—"
+    avg_vol = float(np.mean(volumes[-(avg_lookback+1):-1])) or 1.0
     ratio = vol_now / avg_vol
-    if ratio >= 1.5:
-        return "strong"
-    if ratio >= 1.0:
-        return "normal"
+    if ratio >= 1.5: return "strong"
+    if ratio >= 1.0: return "normal"
     return "weak"
 
 @st.cache_data(ttl=90, show_spinner=False)
 def fetch_oi_candles(symbol, days=7):
-    end = int(time.time())
-    start = end - days * 86400
+    end = int(time.time()); start = end - days*86400
     try:
-        r = requests.get(
-            "%s/v2/history/candles" % DELTA,
-            params={"resolution": "1h", "symbol": "OI:%s" % symbol, "start": start, "end": end},
-            timeout=12,
-        ).json()
-        rows = r.get("result", []) if isinstance(r, dict) else r
-        return list(reversed(rows)) if isinstance(rows, list) else []
+        r = requests.get("%s/v2/history/candles"%DELTA, params={"resolution":"1h","symbol":"OI:%s"%symbol,"start":start,"end":end}, timeout=12).json()
+        rows = r.get("result",[]) if isinstance(r,dict) else r
+        return list(reversed(rows)) if isinstance(rows,list) else []
     except Exception:
         return []
 
 def _oi_bias(symbol, price_chg=None):
     oi_rows = fetch_oi_candles(symbol, days=5)
-    if not oi_rows or len(oi_rows) < 6:
-        return "—", "—"
+    if not oi_rows or len(oi_rows) < 6: return "—", "—"
     closes = []
     for x in oi_rows:
-        try:
-            closes.append(float(x.get("close") or x.get("oi") or 0))
-        except Exception:
-            continue
-    if len(closes) < 6:
-        return "—", "—"
-    recent = closes[-6:]
-    slope = recent[-1] - recent[0]
-    avg = abs(sum(recent) / len(recent)) or 1.0
+        try: closes.append(float(x.get("close") or x.get("oi") or 0))
+        except: continue
+    if len(closes) < 6: return "—", "—"
+    recent = closes[-6:]; slope = recent[-1]-recent[0]
+    avg = abs(sum(recent)/len(recent)) or 1.0
     norm = slope / avg
-    if norm > 0.008:
-        oi_dir = "rising"
-    elif norm < -0.008:
-        oi_dir = "falling"
-    else:
-        oi_dir = "flat"
-    if price_chg is None:
-        return oi_dir, "—"
-    if price_chg > 0.05 and oi_dir == "rising":
-        return oi_dir, "strong_long"
-    if price_chg < -0.05 and oi_dir == "rising":
-        return oi_dir, "strong_short"
-    if price_chg > 0.05 and oi_dir == "falling":
-        return oi_dir, "weak"
-    if price_chg < -0.05 and oi_dir == "falling":
-        return oi_dir, "weak"
+    oi_dir = "rising" if norm > 0.008 else ("falling" if norm < -0.008 else "flat")
+    if price_chg is None: return oi_dir, "—"
+    if price_chg > 0.05 and oi_dir == "rising": return oi_dir, "strong_long"
+    if price_chg < -0.05 and oi_dir == "rising": return oi_dir, "strong_short"
+    if abs(price_chg) > 0.05 and oi_dir == "falling": return oi_dir, "weak"
     return oi_dir, "mixed"
 
 def _trend_bias(closes):
@@ -294,46 +246,27 @@ def _trend_bias(closes):
 def _tech_score_parts(chg, rsi, trend, macd, cross="—", pvt="—", vol_conf="—", oi_conf="—"):
     score = 0
     if chg is not None:
-        if chg > 0.15:
-            score += 1
-        elif chg < -0.15:
-            score -= 1
+        if chg > 0.15: score += 1
+        elif chg < -0.15: score -= 1
     if rsi is not None:
-        if rsi < 35:
-            score += 1
-        elif rsi > 65:
-            score -= 1
-    if trend == "bullish":
-        score += 1
-    elif trend == "bearish":
-        score -= 1
-    if macd == "bull":
-        score += 1
-    elif macd == "bear":
-        score -= 1
-    if cross == "bull_cross":
-        score += 2
-    elif cross == "bear_cross":
-        score -= 2
-    elif cross == "bull":
-        score += 1
-    elif cross == "bear":
-        score -= 1
-    if pvt == "rising":
-        score += 1
-    elif pvt == "falling":
-        score -= 1
+        if rsi < 35: score += 1
+        elif rsi > 65: score -= 1
+    if trend == "bullish": score += 1
+    elif trend == "bearish": score -= 1
+    if macd == "bull": score += 1
+    elif macd == "bear": score -= 1
+    if cross == "bull_cross": score += 2
+    elif cross == "bear_cross": score -= 2
+    elif cross == "bull": score += 1
+    elif cross == "bear": score -= 1
+    if pvt == "rising": score += 1
+    elif pvt == "falling": score -= 1
     if cross in ("bull_cross", "bear_cross"):
-        if vol_conf == "strong":
-            score += 1 if "bull" in cross else -1
-        elif vol_conf == "weak":
-            score -= 1 if "bull" in cross else 1
-    if oi_conf == "strong_long":
-        score += 2
-    elif oi_conf == "strong_short":
-        score -= 2
-    elif oi_conf == "weak":
-        score -= 1
+        if vol_conf == "strong": score += 1 if "bull" in cross else -1
+        elif vol_conf == "weak": score -= 1 if "bull" in cross else 1
+    if oi_conf == "strong_long": score += 2
+    elif oi_conf == "strong_short": score -= 2
+    elif oi_conf == "weak": score -= 1
     return score
 
 def _tech_decision(score):
@@ -347,14 +280,10 @@ def _confidence_pct(score, cross="—", vol_conf="—", oi_conf="—"):
     base = int(24 + abs(int(score)) * 11.0)
     if cross in ("bull_cross", "bear_cross"):
         base += 5
-        if vol_conf == "strong":
-            base += 5
-        elif vol_conf == "weak":
-            base -= 3
-    if oi_conf in ("strong_long", "strong_short"):
-        base += 7
-    elif oi_conf == "weak":
-        base -= 4
+        if vol_conf == "strong": base += 5
+        elif vol_conf == "weak": base -= 3
+    if oi_conf in ("strong_long", "strong_short"): base += 7
+    elif oi_conf == "weak": base -= 4
     return max(12, min(96, base))
 
 def _color_side(side):

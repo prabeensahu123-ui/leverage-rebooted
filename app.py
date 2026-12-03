@@ -1,4 +1,4 @@
-"""Leverage Signal — prefers single _app_body.txt (PVT + tech score)."""
+"""Leverage Signal — single body (EMA cross + Volume confirmation + PVT)."""
 from pathlib import Path
 _root = Path(__file__).resolve().parent
 body = _root / "_app_body.txt"

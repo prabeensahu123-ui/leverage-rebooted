@@ -1,4 +1,4 @@
-"""Leverage Signal — core + Funding Confluence Matrix + live chart + paper trading."""
+"""Leverage Signal — EMA Cross + Vol@Cross + PVT + OI/Price confluence"""
 import sys, os
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 if _ROOT not in sys.path:
@@ -26,42 +26,26 @@ DELTA = "https://api.india.delta.exchange"
 ASSETS = ["BTCUSD", "ETHUSD", "SOLUSD", "XAUTUSD", "PAXGUSD"]
 LABELS = {"BTCUSD": "BTC", "ETHUSD": "ETH", "SOLUSD": "SOL", "XAUTUSD": "XAUT", "PAXGUSD": "PAXG"}
 STATE_FILE = "algo_bot/state.json"
-TRADE_LOG = "algo_bot/trades.csv"
 
 CONF_TFS = {
-    "15m": {"resolution": "15m", "days": 5, "label": "15 Minutes"},
-    "1h": {"resolution": "1h", "days": 7, "label": "1 Hour"},
-    "4h": {"resolution": "4h", "days": 30, "label": "4 Hours"},
+    "15m": {"resolution": "15m", "days": 5, "label": "15m"},
+    "1h": {"resolution": "1h", "days": 7, "label": "1h"},
+    "4h": {"resolution": "4h", "days": 30, "label": "4h"},
 }
 
 try:
     from funding_confluence import run_confluence, position_size, funding_regime, REGIME_BIAS
-except Exception as e:
+except Exception:
     run_confluence = None
     position_size = None
     funding_regime = None
     REGIME_BIAS = {}
-    st.error("funding_confluence load failed: %s" % e)
-
-try:
-    from chart_read import snapshot as chart_snapshot, caption as chart_caption
-except Exception:
-    chart_snapshot = None
-    chart_caption = None
 
 if "symbol" not in st.session_state:
     st.session_state.symbol = "BTCUSD"
-if "conf_result" not in st.session_state:
-    st.session_state.conf_result = None
-if "paper_msg" not in st.session_state:
-    st.session_state.paper_msg = ""
-if "conf_tf" not in st.session_state:
-    st.session_state.conf_tf = "1h"
-if "liq_band_pct" not in st.session_state:
-    st.session_state.liq_band_pct = 2.0
 
 st.markdown("### Leverage Signal")
-st.caption("%s IST · Funding Confluence Matrix v2 + Paper Bot" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
+st.caption("%s IST · EMA + Vol + PVT + OI confluence" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
 
 cols = st.columns(len(ASSETS))
 for col, sym in zip(cols, ASSETS):
@@ -94,23 +78,7 @@ def fetch_candles(s, res, days):
     except Exception:
         return []
 
-def load_paper_state():
-    if not os.path.exists(STATE_FILE):
-        return {"open_trades": [], "history": []}
-    try:
-        with open(STATE_FILE) as f:
-            stt = json.load(f)
-        ot = stt.get("open_trades", [])
-        if isinstance(ot, dict):
-            ot = list(ot.values()) if ot else []
-        stt["open_trades"] = ot
-        stt.setdefault("history", [])
-        return stt
-    except Exception:
-        return {"open_trades": [], "history": []}
-
 def rsi_from_closes(closes, period=14):
-    """Wilder RSI (TradingView-compatible). Needs oldest→newest closes."""
     if closes is None or len(closes) < period + 1:
         return None
     c = np.asarray(closes, dtype=float)
@@ -153,39 +121,109 @@ def _macd_bias(closes):
     sig = float(np.mean(macd[-9:]))
     return "bull" if macd[-1] > sig else "bear"
 
-def _pvt_series(closes, volumes):
-    """Price Volume Trend series (oldest→newest)."""
-    if closes is None or volumes is None or len(closes) < 2:
+def _ema_series(closes, period):
+    if closes is None or len(closes) < period:
         return None
-    if len(volumes) != len(closes):
-        return None
+    c = np.asarray(closes, dtype=float)
+    k = 2.0 / (period + 1.0)
+    out = np.empty(len(c))
+    out[0] = c[0]
+    for i in range(1, len(c)):
+        out[i] = c[i] * k + out[i - 1] * (1.0 - k)
+    return out
+
+def _ma_ema_cross(closes, lookback=3):
+    if closes is None or len(closes) < 25:
+        return "—"
+    e9 = _ema_series(closes, 9)
+    e21 = _ema_series(closes, 21)
+    if e9 is None or e21 is None:
+        return "—"
+    for i in range(-1, -lookback - 1, -1):
+        if abs(i) >= len(e9) or abs(i - 1) >= len(e9):
+            break
+        prev = e9[i - 1] - e21[i - 1]
+        curr = e9[i] - e21[i]
+        if prev <= 0 and curr > 0:
+            return "bull_cross"
+        if prev >= 0 and curr < 0:
+            return "bear_cross"
+    if e9[-1] > e21[-1]:
+        return "bull"
+    if e9[-1] < e21[-1]:
+        return "bear"
+    return "—"
+
+def _pvt_bias(closes, volumes, lookback=6):
+    if closes is None or volumes is None or len(closes) < lookback + 2:
+        return "—"
     c = np.asarray(closes, dtype=float)
     v = np.asarray(volumes, dtype=float)
     pvt = np.zeros(len(c))
     for i in range(1, len(c)):
         prev = c[i - 1]
-        if prev > 0:
-            pvt[i] = pvt[i - 1] + v[i] * ((c[i] - prev) / prev)
-        else:
-            pvt[i] = pvt[i - 1]
-    return pvt
-
-def _pvt_bias(closes, volumes, lookback=6):
-    """rising / falling / flat based on recent PVT slope."""
-    pvt = _pvt_series(closes, volumes)
-    if pvt is None or len(pvt) < lookback + 1:
-        return "—"
-    recent = pvt[-lookback:]
-    slope = float(recent[-1] - recent[0])
-    avg_v = float(np.mean(volumes[-lookback:])) if volumes else 1.0
-    if avg_v <= 0:
-        avg_v = 1.0
+        pvt[i] = pvt[i - 1] + (v[i] * ((c[i] - prev) / prev) if prev > 0 else 0)
+    slope = float(pvt[-1] - pvt[-lookback])
+    avg_v = float(np.mean(v[-lookback:])) or 1.0
     norm = slope / avg_v
     if norm > 0.15:
         return "rising"
     if norm < -0.15:
         return "falling"
     return "flat"
+
+def _volume_on_cross(volumes, cross, avg_lookback=20):
+    if cross not in ("bull_cross", "bear_cross") or not volumes or len(volumes) < avg_lookback + 2:
+        return "—"
+    vol_now = float(volumes[-1])
+    avg_vol = float(np.mean(volumes[-(avg_lookback + 1):-1])) or 1.0
+    ratio = vol_now / avg_vol
+    if ratio >= 1.5:
+        return "strong"
+    if ratio >= 1.0:
+        return "normal"
+    return "weak"
+
+@st.cache_data(ttl=90, show_spinner=False)
+def fetch_oi_candles(symbol, days=5):
+    end = int(time.time())
+    start = end - days * 86400
+    try:
+        r = requests.get(
+            "%s/v2/history/candles" % DELTA,
+            params={"resolution": "1h", "symbol": "OI:%s" % symbol, "start": start, "end": end},
+            timeout=12,
+        ).json()
+        rows = r.get("result", []) if isinstance(r, dict) else r
+        return list(reversed(rows)) if isinstance(rows, list) else []
+    except Exception:
+        return []
+
+def _oi_bias(symbol, price_chg=None):
+    oi_rows = fetch_oi_candles(symbol)
+    if not oi_rows or len(oi_rows) < 5:
+        return "—", "—"
+    closes = []
+    for x in oi_rows:
+        try:
+            closes.append(float(x.get("close") or x.get("oi") or 0))
+        except Exception:
+            continue
+    if len(closes) < 5:
+        return "—", "—"
+    slope = closes[-1] - closes[0]
+    avg = abs(sum(closes) / len(closes)) or 1.0
+    norm = slope / avg
+    oi_dir = "rising" if norm > 0.008 else ("falling" if norm < -0.008 else "flat")
+    if price_chg is None:
+        return oi_dir, "—"
+    if price_chg > 0.05 and oi_dir == "rising":
+        return oi_dir, "strong_long"
+    if price_chg < -0.05 and oi_dir == "rising":
+        return oi_dir, "strong_short"
+    if abs(price_chg) > 0.05 and oi_dir == "falling":
+        return oi_dir, "weak"
+    return oi_dir, "mixed"
 
 def _trend_bias(closes):
     if closes is None or len(closes) < 20:
@@ -200,62 +238,56 @@ def _trend_bias(closes):
         return "bearish"
     return "mixed"
 
-def _tech_score_parts(chg, rsi, trend, macd, pvt="—"):
+def _tech_score_parts(chg, rsi, trend, macd, cross="—", pvt="—", vol_conf="—", oi_conf="—"):
     score = 0
     if chg is not None:
-        if chg > 0.15:
-            score += 1
-        elif chg < -0.15:
-            score -= 1
+        if chg > 0.15: score += 1
+        elif chg < -0.15: score -= 1
     if rsi is not None:
-        if rsi < 35:
-            score += 1
-        elif rsi > 65:
-            score -= 1
-    if trend == "bullish":
-        score += 1
-    elif trend == "bearish":
-        score -= 1
-    if macd == "bull":
-        score += 1
-    elif macd == "bear":
-        score -= 1
-    if pvt == "rising":
-        score += 1
-    elif pvt == "falling":
-        score -= 1
+        if rsi < 35: score += 1
+        elif rsi > 65: score -= 1
+    if trend == "bullish": score += 1
+    elif trend == "bearish": score -= 1
+    if macd == "bull": score += 1
+    elif macd == "bear": score -= 1
+    if cross == "bull_cross": score += 2
+    elif cross == "bear_cross": score -= 2
+    elif cross == "bull": score += 1
+    elif cross == "bear": score -= 1
+    if pvt == "rising": score += 1
+    elif pvt == "falling": score -= 1
+    if cross in ("bull_cross", "bear_cross"):
+        if vol_conf == "strong":
+            score += 1 if "bull" in cross else -1
+        elif vol_conf == "weak":
+            score -= 1 if "bull" in cross else 1
+    if oi_conf == "strong_long": score += 2
+    elif oi_conf == "strong_short": score -= 2
+    elif oi_conf == "weak": score -= 1
     return score
 
 def _tech_decision(score):
-    if score >= 2:
-        return "LONG"
-    if score <= -2:
-        return "SHORT"
+    if score >= 2: return "LONG"
+    if score <= -2: return "SHORT"
     return "HOLD"
 
-def _confidence_pct(score):
-    """Map |score| 0..5 to confidence 0..100 (alignment, not win-rate)."""
-    return int(28 + abs(int(score)) * 14.0)
+def _confidence_pct(score, cross="—", vol_conf="—", oi_conf="—"):
+    base = int(24 + abs(int(score)) * 11.0)
+    if cross in ("bull_cross", "bear_cross"):
+        base += 5
+        if vol_conf == "strong": base += 5
+        elif vol_conf == "weak": base -= 3
+    if oi_conf in ("strong_long", "strong_short"): base += 7
+    elif oi_conf == "weak": base -= 4
+    return max(12, min(96, base))
 
 def _color_side(side):
-    if side == "LONG":
-        return "🟢 LONG"
-    if side == "SHORT":
-        return "🔴 SHORT"
-    if side == "HOLD":
-        return "⚪ HOLD"
+    if side == "LONG": return "🟢 LONG"
+    if side == "SHORT": return "🔴 SHORT"
+    if side == "HOLD": return "⚪ HOLD"
     return side or "—"
 
-def _color_reconcile(rec):
-    if rec == "AGREE":
-        return "✅ AGREE"
-    if rec == "CONFLICT":
-        return "❌ CONFLICT"
-    if rec == "WAIT":
-        return "⏸️ WAIT"
-    return rec or "—"
-
-def build_tf_row(symbol, tf_key, conf_result=None):
+def build_tf_row(symbol, tf_key):
     cfg = CONF_TFS[tf_key]
     candles = fetch_candles(symbol, cfg["resolution"], cfg["days"])
     closes = [float(x["close"]) for x in candles] if candles else []
@@ -264,38 +296,58 @@ def build_tf_row(symbol, tf_key, conf_result=None):
     rsi = rsi_from_closes(closes) if closes else None
     trend = _trend_bias(closes)
     macd = _macd_bias(closes)
+    cross = _ma_ema_cross(closes)
     pvt = _pvt_bias(closes, volumes)
-    raw = _tech_score_parts(chg, rsi, trend, macd, pvt)
+    vol_conf = _volume_on_cross(volumes, cross)
+    oi_dir, oi_conf = _oi_bias(symbol, chg)
+    raw = _tech_score_parts(chg, rsi, trend, macd, cross, pvt, vol_conf, oi_conf)
     tech = _tech_decision(raw)
-    conf_pct = _confidence_pct(raw)
-    conf_side = None
-    conf_side_display = "— (score 6-pt first)"
-    if conf_result:
-        conf_side = conf_result.get("side") or "HOLD"
-        verdict = conf_result.get("verdict") or conf_side
-        ls = conf_result.get("long_score") or 0
-        ss = conf_result.get("short_score") or 0
-        scored_tf = conf_result.get("data_window")
-        conf_side_display = "%s %s · L%d/S%d" % (_color_side(conf_side), verdict, ls, ss)
-        if scored_tf and scored_tf != tf_key:
-            conf_side_display = "%s (scored on %s)" % (conf_side_display, scored_tf)
-    if not conf_result or conf_side is None:
-        reconcile = "—"
-    elif conf_side == "HOLD" or tech == "HOLD":
-        reconcile = "WAIT"
-    elif tech == conf_side:
-        reconcile = "AGREE"
-    else:
-        reconcile = "CONFLICT"
+    conf_pct = _confidence_pct(raw, cross, vol_conf, oi_conf)
     return {
         "TF": cfg["label"],
-        "Chg %": ("%+.2f" % chg) if chg is not None else "—",
-        "RSI": ("%.1f" % rsi) if rsi is not None else "—",
+        "Chg%": round(chg, 2) if chg is not None else "—",
+        "RSI": round(rsi, 1) if rsi is not None else "—",
         "Trend": trend,
         "MACD": macd,
+        "EMA Cross": cross.replace("_", " "),
         "PVT": pvt,
-        "Tech bias": _color_side(tech),
-        "Confidence %": conf_pct,
-        "Confluence / Liq": conf_side_display,
-        "Reconcile": _color_reconcile(reconcile),
+        "Vol@Cross": vol_conf,
+        "OI": oi_dir,
+        "OI+Price": oi_conf.replace("_", " "),
+        "Tech": _color_side(tech),
+        "Conf%": conf_pct,
     }
+
+# === Main UI ===
+ticker = fetch_ticker(symbol)
+price = float(ticker.get("mark_price") or ticker.get("close") or 0)
+st.metric(LABELS.get(symbol, symbol), f"{price:,.2f}" if price else "—")
+
+st.markdown("#### Multi-TF Confluence")
+rows = [build_tf_row(symbol, tf) for tf in ["15m", "1h", "4h"]]
+st.dataframe(rows, use_container_width=True, hide_index=True)
+
+# Chart
+if HAS_PLOTLY:
+    h1 = fetch_candles(symbol, "1h", 7)
+    if h1 and len(h1) > 30:
+        times = [datetime.fromtimestamp(int(x.get("time") or x.get("timestamp") or 0), tz=timezone.utc) for x in h1]
+        opens = [float(x["open"]) for x in h1]
+        highs = [float(x["high"]) for x in h1]
+        lows = [float(x["low"]) for x in h1]
+        closes_arr = np.array([float(x["close"]) for x in h1])
+        fig = go.Figure(data=[go.Candlestick(x=times, open=opens, high=highs, low=lows, close=closes_arr, name="Price")])
+        if len(closes_arr) >= 21:
+            e9 = _ema_series(closes_arr, 9)
+            e21 = _ema_series(closes_arr, 21)
+            if e9 is not None:
+                fig.add_trace(go.Scatter(x=times, y=e9, mode="lines", name="EMA9", line=dict(color="lime", width=1.3)))
+            if e21 is not None:
+                fig.add_trace(go.Scatter(x=times, y=e21, mode="lines", name="EMA21", line=dict(color="magenta", width=1.3)))
+        fig.update_layout(height=400, margin=dict(l=10, r=10, t=30, b=10), xaxis_rangeslider_visible=False, template="plotly_dark", title="%s 1h · EMA9/21" % LABELS.get(symbol, symbol))
+        st.plotly_chart(fig, use_container_width=True)
+
+st.caption("Signals: EMA9/21 Cross · Volume confirmation · PVT · OI+Price confluence")
+if st.button("Refresh data", use_container_width=True):
+    st.cache_data.clear()
+    st.rerun()

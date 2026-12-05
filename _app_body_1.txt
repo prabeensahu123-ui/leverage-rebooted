@@ -1,0 +1,31 @@
+def build_tf_row(symbol, tf_key, conf_result=None):
+    cfg = CONF_TFS[tf_key]
+    candles = fetch_candles(symbol, cfg["resolution"], cfg["days"])
+    closes = [float(x["close"]) for x in candles] if candles else []
+    volumes = [float(x.get("volume") or 0) for x in candles] if candles else []
+    chg = tf_price_change(candles)
+    rsi = rsi_from_closes(closes) if closes else None
+    trend = _trend_bias(closes)
+    macd = _macd_bias(closes)
+    cross = _ma_ema_cross(closes)
+    pvt = _pvt_bias(closes, volumes)
+    vol_conf = _volume_on_cross(volumes, cross)
+    oi_dir, oi_conf = _oi_bias(symbol, chg)
+    raw = _tech_score_parts(chg, rsi, trend, macd, cross, pvt, vol_conf, oi_conf)
+    tech = _tech_decision(raw)
+    conf_pct = _confidence_pct(raw, cross, vol_conf, oi_conf)
+    # continue with return dict from original
+    return {
+        "TF": cfg["label"],
+        "Change %": round(chg, 2) if chg is not None else "—",
+        "RSI": round(rsi, 1) if rsi is not None else "—",
+        "Trend": trend,
+        "MACD": macd,
+        "EMA Cross": cross.replace("_", " "),
+        "PVT": pvt,
+        "Vol@Cross": vol_conf,
+        "OI": oi_dir,
+        "OI+Price": oi_conf.replace("_", " "),
+        "Tech bias": _color_side(tech),
+        "Conf %": conf_pct,
+    }

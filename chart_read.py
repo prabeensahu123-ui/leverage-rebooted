@@ -4,8 +4,9 @@ Live chart snapshot from candles (1h preferred).
 Computes structure, bounce potential, and caution flags for the leverage signal engine.
 Educational only — not financial advice.
 
-Enhanced v4: Improved swing structure (local pivots), MACD histogram for momentum,
-refined bounce score with volume confirmation, stronger multi-TF consensus weighting.
+Enhanced v4.1: Improved swing structure (local pivots), MACD histogram for momentum,
+refined bounce score with volume confirmation, stronger multi-TF consensus weighting,
+plus bounce confirmation credit when short-term recovers in extreme oversold high-ADX environments.
 """
 
 from __future__ import annotations
@@ -180,11 +181,17 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
 
 
 def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
-    """Stronger higher-TF weighting for consensus."""
+    """Stronger higher-TF weighting for consensus + bounce confirmation credit."""
     weights = {"1d": 4.0, "4h": 3.0, "1h": 2.0, "15m": 1.0}
     score = 0.0
     total_w = 0.0
     notes = []
+    daily = snapshots.get("1d") or {}
+    short_term_recovery = False
+    h1 = snapshots.get("1h") or {}
+    m15 = snapshots.get("15m") or {}
+    if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 30:
+        short_term_recovery = True
     for tf, w in weights.items():
         s = snapshots.get(tf)
         if not s:
@@ -202,6 +209,9 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
             bias += 1.0
         if s.get("rsi", 50) < 25:
             bias += 0.5
+        # extra credit for short-term recovery in extreme oversold
+        if short_term_recovery and tf in ("1h", "15m"):
+            bias += 0.8
         score += bias * w
         notes.append(f"{tf}: RSI {s['rsi']} bounce {s['bounce_score']} {s['structure']}")
     consensus = score / total_w if total_w else 0
@@ -218,4 +228,5 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
         "label": label,
         "notes": notes,
         "weights_used": weights,
+        "short_term_recovery": short_term_recovery,
     }

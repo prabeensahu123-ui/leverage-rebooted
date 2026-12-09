@@ -361,17 +361,51 @@ history = paper.get("history", [])
 
 if open_trades:
     st.write("**Open Trades**")
-    st.json(open_trades)
+    clean_open = []
+    for t in open_trades:
+        if not isinstance(t, dict):
+            continue
+        clean_open.append({
+            "Symbol": t.get("symbol", "—"),
+            "TF": t.get("tf", "—"),
+            "Side": t.get("side", "—"),
+            "Entry": t.get("entry"),
+            "SL": t.get("stop_loss"),
+            "TP": t.get("take_profit"),
+            "Opened": str(t.get("opened_at", ""))[:19].replace("T", " "),
+            "Conf": round(float(t.get("confidence") or 0), 2) if t.get("confidence") is not None else "—",
+            "Style": t.get("entry_style", "—"),
+        })
+    if clean_open:
+        st.dataframe(clean_open, use_container_width=True, hide_index=True)
+    else:
+        st.caption("No open paper trades")
 else:
     st.caption("No open paper trades")
 
 if history:
     st.write("**Recent History** (last 15)")
-    st.dataframe(history[-15:], use_container_width=True, hide_index=True)
+    clean_hist = []
+    for t in history[-15:]:
+        if not isinstance(t, dict):
+            continue
+        clean_hist.append({
+            "Symbol": t.get("symbol", "—"),
+            "Side": t.get("side", "—"),
+            "Entry": t.get("entry"),
+            "Exit": t.get("exit") or t.get("exit_price"),
+            "PnL": t.get("pnl") or t.get("pnl_pct"),
+            "Result": t.get("result") or t.get("status", "—"),
+            "Closed": str(t.get("closed_at") or t.get("opened_at") or "")[:19].replace("T", " "),
+        })
+    if clean_hist:
+        st.dataframe(clean_hist, use_container_width=True, hide_index=True)
+    else:
+        st.dataframe(history[-15:], use_container_width=True, hide_index=True)
 else:
-    st.caption("No paper trade history yet — state.json will keep future trades")
+    st.caption("No paper trade history yet")
 
-st.caption("EMA Cross · Vol@Cross · PVT · OI+Price | Paper history from state.json preserved")
+st.caption("EMA Cross · Vol@Cross · PVT · OI+Price | Paper history preserved")
 if st.button("Refresh", use_container_width=True):
     st.cache_data.clear()
     st.rerun()

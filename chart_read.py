@@ -4,9 +4,9 @@ Live chart snapshot from candles (1h preferred).
 Computes structure, bounce potential, and caution flags for the leverage signal engine.
 Educational only — not financial advice.
 
-Enhanced v4.1: Improved swing structure (local pivots), MACD histogram for momentum,
-refined bounce score with volume confirmation, stronger multi-TF consensus weighting,
-plus bounce confirmation credit when short-term recovers in extreme oversold high-ADX environments.
+Enhanced v4.2: Flush-rebound detection (deep drawdown + sharp recovery + prior extreme oversold),
+stronger short-term recovery credit after flushes in high-ADX downtrends,
+refined multi-TF consensus weighting to reduce false continuation signals during relief bounces.
 """
 
 from __future__ import annotations
@@ -65,7 +65,6 @@ def ema(prices: np.ndarray, period: int) -> float:
 def macd(prices: np.ndarray, fast: int = 12, slow: int = 26, signal: int = 9) -> tuple[float, float, float]:
     if len(prices) < slow + signal:
         return 0.0, 0.0, 0.0
-    # simple EMA series
     def _ema_series(arr, p):
         out = np.empty(len(arr))
         out[0] = arr[0]
@@ -117,7 +116,21 @@ def _detect_structure(highs: np.ndarray, lows: np.ndarray, lookback: int = 20) -
     return "MIXED"
 
 
-def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, structure: str) -> float:
+def _detect_flush_rebound(closes: np.ndarray, lookback: int = 30) -> bool:
+    """True if recent deep drawdown (>15%) followed by sharp recovery (>8% from low)."""
+    if len(closes) < lookback + 5:
+        return False
+    window = closes[-lookback:]
+    recent_low = float(np.min(window))
+    recent_high = float(np.max(window[:-5]))  # high before the most recent bars
+    if recent_high <= 0 or recent_low <= 0:
+        return False
+    drawdown = (recent_high - recent_low) / recent_high
+    recovery = (closes[-1] - recent_low) / recent_low
+    return drawdown > 0.15 and recovery > 0.08
+
+
+def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, structure: str, flush_rebound: bool = False) -> float:
     """0-100 refined bounce potential."""
     score = 0.0
     if rsi_val < 20:
@@ -137,6 +150,8 @@ def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, st
         score += 10  # downtrend but oversold bounce watch
     elif "HIGHER" in structure:
         score -= 5
+    if flush_rebound:
+        score += 12  # extra credit for confirmed flush + rebound
     return float(np.clip(score, 0, 100))
 
 
@@ -158,7 +173,8 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
     structure = _detect_structure(highs, lows)
     vol_avg = np.mean(vols[-20:]) if len(vols) >= 20 else np.mean(vols)
     vol_spike = vols[-1] > vol_avg * 1.8 if vol_avg > 0 else False
-    b_score = bounce_score(rsi14, price, sma20, vol_spike, structure)
+    flush_rebound = _detect_flush_rebound(closes)
+    b_score = bounce_score(rsi14, price, sma20, vol_spike, structure, flush_rebound)
     ema_bearish = ema20 < ema50
     long_caution = price < sma50 * 0.85
     return {
@@ -173,6 +189,7 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
         "structure": structure,
         "bounce_score": round(b_score, 1),
         "vol_spike": vol_spike,
+        "flush_rebound": flush_rebound,
         "ema_bearish": ema_bearish,
         "long_caution": long_caution,
         "pct_below_sma20": round((price / sma20 - 1) * 100, 1) if sma20 else 0,
@@ -181,7 +198,7 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
 
 
 def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
-    """Stronger higher-TF weighting for consensus + bounce confirmation credit."""
+    """Stronger higher-TF weighting + flush-rebound short-term recovery credit."""
     weights = {"1d": 4.0, "4h": 3.0, "1h": 2.0, "15m": 1.0}
     score = 0.0
     total_w = 0.0
@@ -190,30 +207,33 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     short_term_recovery = False
     h1 = snapshots.get("1h") or {}
     m15 = snapshots.get("15m") or {}
-    if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 30:
+    flush_active = daily.get("flush_rebound") or h1.get("flush_rebound")
+    if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 35:
         short_term_recovery = True
     for tf, w in weights.items():
         s = snapshots.get(tf)
         if not s:
             continue
         total_w += w
-        # bias: negative for bearish structure / ema, positive for high bounce
         bias = 0.0
         if "LOWER" in s.get("structure", ""):
             bias -= 1.5
         if s.get("ema_bearish"):
             bias -= 1.0
         if s.get("adx", 0) > 40 and "LOWER" in s.get("structure", ""):
-            bias -= 0.5  # strong trend continuation risk
+            bias -= 0.5
         if s.get("bounce_score", 0) > 60:
             bias += 1.0
         if s.get("rsi", 50) < 25:
             bias += 0.5
-        # extra credit for short-term recovery in extreme oversold
+        # stronger credit when short-term recovery coincides with flush-rebound
         if short_term_recovery and tf in ("1h", "15m"):
-            bias += 0.8
+            credit = 1.2 if flush_active else 0.8
+            bias += credit
+        if s.get("flush_rebound") and tf in ("1d", "4h"):
+            bias += 0.4
         score += bias * w
-        notes.append(f"{tf}: RSI {s['rsi']} bounce {s['bounce_score']} {s['structure']}")
+        notes.append(f"{tf}: RSI {s['rsi']} bounce {s['bounce_score']} {s['structure']} flush={s.get('flush_rebound', False)}")
     consensus = score / total_w if total_w else 0
     if consensus <= -1.2:
         label = "DOWNTREND_CAUTION / MILD_SHORT_BIAS"
@@ -229,4 +249,5 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
         "notes": notes,
         "weights_used": weights,
         "short_term_recovery": short_term_recovery,
+        "flush_rebound_active": bool(flush_active),
     }

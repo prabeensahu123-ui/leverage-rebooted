@@ -4,9 +4,9 @@ Live chart snapshot from candles (1h preferred).
 Computes structure, bounce potential, and caution flags for the leverage signal engine.
 Educational only — not financial advice.
 
-Enhanced v4.2: Flush-rebound detection (deep drawdown + sharp recovery + prior extreme oversold),
-stronger short-term recovery credit after flushes in high-ADX downtrends,
-refined multi-TF consensus weighting to reduce false continuation signals during relief bounces.
+Enhanced v4.3: Flush-rebound detection + rebound-fading flag (price rolling over from recent recovery high),
+stronger short-term recovery credit after flushes in high-ADX downtrends but tempered when rebound fades,
+refined multi-TF consensus weighting to reduce false continuation signals during relief-bounce failures.
 """
 
 from __future__ import annotations
@@ -130,7 +130,19 @@ def _detect_flush_rebound(closes: np.ndarray, lookback: int = 30) -> bool:
     return drawdown > 0.15 and recovery > 0.08
 
 
-def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, structure: str, flush_rebound: bool = False) -> float:
+def _detect_rebound_fading(closes: np.ndarray, lookback: int = 15) -> bool:
+    """True if price has rolled over >3% from the recent recovery high after a flush-rebound setup."""
+    if len(closes) < lookback:
+        return False
+    window = closes[-lookback:]
+    recent_high = float(np.max(window))
+    if recent_high <= 0:
+        return False
+    fade = (recent_high - closes[-1]) / recent_high
+    return fade > 0.03
+
+
+def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, structure: str, flush_rebound: bool = False, rebound_fading: bool = False) -> float:
     """0-100 refined bounce potential."""
     score = 0.0
     if rsi_val < 20:
@@ -152,6 +164,8 @@ def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, st
         score -= 5
     if flush_rebound:
         score += 12  # extra credit for confirmed flush + rebound
+    if rebound_fading:
+        score -= 8  # temper when rebound is fading
     return float(np.clip(score, 0, 100))
 
 
@@ -174,7 +188,8 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
     vol_avg = np.mean(vols[-20:]) if len(vols) >= 20 else np.mean(vols)
     vol_spike = vols[-1] > vol_avg * 1.8 if vol_avg > 0 else False
     flush_rebound = _detect_flush_rebound(closes)
-    b_score = bounce_score(rsi14, price, sma20, vol_spike, structure, flush_rebound)
+    rebound_fading = _detect_rebound_fading(closes) if flush_rebound else False
+    b_score = bounce_score(rsi14, price, sma20, vol_spike, structure, flush_rebound, rebound_fading)
     ema_bearish = ema20 < ema50
     long_caution = price < sma50 * 0.85
     return {
@@ -190,6 +205,7 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
         "bounce_score": round(b_score, 1),
         "vol_spike": vol_spike,
         "flush_rebound": flush_rebound,
+        "rebound_fading": rebound_fading,
         "ema_bearish": ema_bearish,
         "long_caution": long_caution,
         "pct_below_sma20": round((price / sma20 - 1) * 100, 1) if sma20 else 0,
@@ -198,7 +214,7 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
 
 
 def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
-    """Stronger higher-TF weighting + flush-rebound short-term recovery credit."""
+    """Stronger higher-TF weighting + flush-rebound short-term recovery credit tempered by fading."""
     weights = {"1d": 4.0, "4h": 3.0, "1h": 2.0, "15m": 1.0}
     score = 0.0
     total_w = 0.0
@@ -208,6 +224,7 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     h1 = snapshots.get("1h") or {}
     m15 = snapshots.get("15m") or {}
     flush_active = daily.get("flush_rebound") or h1.get("flush_rebound")
+    fading_active = daily.get("rebound_fading") or h1.get("rebound_fading")
     if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 35:
         short_term_recovery = True
     for tf, w in weights.items():
@@ -226,14 +243,18 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
             bias += 1.0
         if s.get("rsi", 50) < 25:
             bias += 0.5
-        # stronger credit when short-term recovery coincides with flush-rebound
+        # stronger credit when short-term recovery coincides with flush-rebound, tempered if fading
         if short_term_recovery and tf in ("1h", "15m"):
             credit = 1.2 if flush_active else 0.8
+            if fading_active:
+                credit *= 0.6
             bias += credit
         if s.get("flush_rebound") and tf in ("1d", "4h"):
             bias += 0.4
+        if s.get("rebound_fading") and tf in ("1d", "4h", "1h"):
+            bias -= 0.3
         score += bias * w
-        notes.append(f"{tf}: RSI {s['rsi']} bounce {s['bounce_score']} {s['structure']} flush={s.get('flush_rebound', False)}")
+        notes.append(f"{tf}: RSI {s['rsi']} bounce {s['bounce_score']} {s['structure']} flush={s.get('flush_rebound', False)} fading={s.get('rebound_fading', False)}")
     consensus = score / total_w if total_w else 0
     if consensus <= -1.2:
         label = "DOWNTREND_CAUTION / MILD_SHORT_BIAS"
@@ -250,4 +271,5 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
         "weights_used": weights,
         "short_term_recovery": short_term_recovery,
         "flush_rebound_active": bool(flush_active),
+        "rebound_fading_active": bool(fading_active),
     }

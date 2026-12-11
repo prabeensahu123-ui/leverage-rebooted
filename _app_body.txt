@@ -1,4 +1,4 @@
-"""Leverage Signal — Paper + EMA + Vol + PVT + OI + Target"""
+"""Leverage Signal — Paper + EMA + Vol + PVT + OI + Target + Telegram"""
 import sys, os
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 if _ROOT not in sys.path:
@@ -10,6 +10,13 @@ import numpy as np
 import time
 import json
 from datetime import datetime, timezone, timedelta
+
+# Telegram notifier
+try:
+    from algo_bot.notifier import send_message, is_configured as tg_configured
+except Exception:
+    def send_message(text): return False
+    def tg_configured(): return False
 
 try:
     import plotly.graph_objects as go
@@ -45,7 +52,7 @@ if "symbol" not in st.session_state:
     st.session_state.symbol = "BTCUSD"
 
 st.markdown("### Leverage Signal")
-st.caption("%s IST · Paper + EMA/Vol/PVT/OI + Target" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
+st.caption("%s IST · Paper + EMA/Vol/PVT/OI + Target + TG" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
 
 cols = st.columns(len(ASSETS))
 for col, sym in zip(cols, ASSETS):
@@ -363,6 +370,29 @@ st.markdown("#### Multi-TF Confluence")
 rows = [build_tf_row(symbol, tf) for tf in ["15m", "1h", "4h"]]
 st.dataframe(rows, use_container_width=True, hide_index=True)
 
+# Telegram strong signal alerts
+if tg_configured():
+    strong = []
+    for r in rows:
+        tech = str(r.get("Tech", ""))
+        conf = r.get("Conf%", 0) or 0
+        if conf >= 60 and ("LONG" in tech or "SHORT" in tech):
+            strong.append(r)
+    if strong:
+        key = "|".join(["%s:%s:%s" % (r["TF"], r["Tech"], r["Conf%"]) for r in strong])
+        if st.session_state.get("last_tg_alert") != key:
+            lines = ["<b>%s</b> Strong Signal" % LABELS.get(symbol, symbol)]
+            for r in strong:
+                lines.append("%s: %s | Conf %s%% | Target %s (%s)" % (r["TF"], r["Tech"], r["Conf%"], r.get("Target", "—"), r.get("Move", "—")))
+            ok = send_message("\n".join(lines))
+            if ok:
+                st.session_state.last_tg_alert = key
+                st.success("Telegram alert sent")
+            else:
+                st.warning("Telegram send failed")
+else:
+    st.caption("Telegram: not configured (set TELEGRAM_TOKEN + TELEGRAM_CHAT_ID in secrets)")
+
 if HAS_PLOTLY:
     h1 = fetch_candles(symbol, "1h", 7)
     if h1 and len(h1) > 30:
@@ -427,7 +457,7 @@ if history:
 else:
     st.caption("No paper trade history yet")
 
-st.caption("EMA Cross · Vol@Cross · PVT · OI+Price · Target (ATR) | Paper history preserved")
+st.caption("EMA Cross · Vol@Cross · PVT · OI+Price · Target (ATR) · Telegram alerts")
 if st.button("Refresh", use_container_width=True):
     st.cache_data.clear()
     st.rerun()

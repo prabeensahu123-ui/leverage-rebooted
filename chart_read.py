@@ -4,9 +4,9 @@ Live chart snapshot from candles (1h preferred).
 Computes structure, bounce potential, and caution flags for the leverage signal engine.
 Educational only — not financial advice.
 
-Enhanced v4.5 (Dec 13 2026 chart pass): Refined structure-conflict detection for recovering lower TFs,
-adjusted extreme RSI boost as 4H RSI normalizes from oversold, tempered by fading,
-refined consensus to better handle bounce attempts continuing into high-47k / low-48k zone after pullback.
+Enhanced v4.6 (Dec 14 2026 chart pass): Expanded structure-conflict detection to include 1h higher/mixed
+structure vs daily lower (captures current 1h HH/HL vs daily LL), refined short-term recovery for daily RSI near 35,
+noted 4h RSI recovery while structure lags in high-ADX downtrend.
 """
 
 from __future__ import annotations
@@ -215,7 +215,7 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
 
 def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     """Stronger higher-TF weighting + flush-rebound short-term recovery credit tempered by fading.
-    v4.5: structure conflict detection for recovering lower TFs and adjusted extreme oversold credit."""
+    v4.6: expanded structure conflict to 1h + daily RSI near-35 recovery handling."""
     weights = {"1d": 4.0, "4h": 3.0, "1h": 2.0, "15m": 1.0}
     score = 0.0
     total_w = 0.0
@@ -227,11 +227,13 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     m15 = snapshots.get("15m") or {}
     flush_active = daily.get("flush_rebound") or h1.get("flush_rebound") or h4.get("flush_rebound")
     fading_active = daily.get("rebound_fading") or h1.get("rebound_fading") or h4.get("rebound_fading")
-    if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 35:
+    if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 36:
         short_term_recovery = True
-    # structure conflict: lower TF higher/mixed structure while daily lower
+    # structure conflict: lower TF (4h or 1h) higher/mixed structure while daily lower
     structure_conflict = (
-        ("HIGHER" in h4.get("structure", "") or "MIXED" in h4.get("structure", "")) and "LOWER" in daily.get("structure", "")
+        (("HIGHER" in h4.get("structure", "") or "MIXED" in h4.get("structure", "")) or
+         ("HIGHER" in h1.get("structure", "") or "MIXED" in h1.get("structure", "")))
+        and "LOWER" in daily.get("structure", "")
     )
     for tf, w in weights.items():
         s = snapshots.get(tf)
@@ -261,8 +263,8 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
             bias += 0.4
         if s.get("rebound_fading") and tf in ("1d", "4h", "1h"):
             bias -= 0.3
-        if structure_conflict and tf == "4h":
-            bias += 0.3  # mild credit for potential higher-low attempt
+        if structure_conflict and tf in ("4h", "1h"):
+            bias += 0.25  # mild credit for potential higher-low attempt on recovering TFs
         score += bias * w
         notes.append(f"{tf}: RSI {s['rsi']} bounce {s['bounce_score']} {s['structure']} flush={s.get('flush_rebound', False)} fading={s.get('rebound_fading', False)}")
     consensus = score / total_w if total_w else 0

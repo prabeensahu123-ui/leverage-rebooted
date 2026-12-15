@@ -4,9 +4,9 @@ Live chart snapshot from candles (1h preferred).
 Computes structure, bounce potential, and caution flags for the leverage signal engine.
 Educational only — not financial advice.
 
-Enhanced v4.6 (Dec 14 2026 chart pass): Expanded structure-conflict detection to include 1h higher/mixed
-structure vs daily lower (captures current 1h HH/HL vs daily LL), refined short-term recovery for daily RSI near 35,
-noted 4h RSI recovery while structure lags in high-ADX downtrend.
+Enhanced v4.7 (Dec 16 2026 chart pass): Refined short-term recovery for daily RSI near/below 30,
+added deeper oversold bounce credit on 1d, strengthened high-ADX continuation notes even with
+recovering lower-TF RSI. Captures continued leg down to ~$45.2k with daily RSI ~29.
 """
 
 from __future__ import annotations
@@ -146,9 +146,9 @@ def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, st
     """0-100 refined bounce potential."""
     score = 0.0
     if rsi_val < 20:
-        score += 40
+        score += 45
     elif rsi_val < 30:
-        score += 25
+        score += 30
     elif rsi_val < 40:
         score += 10
     dist = (price / sma20 - 1) * 100 if sma20 > 0 else 0
@@ -215,7 +215,7 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
 
 def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     """Stronger higher-TF weighting + flush-rebound short-term recovery credit tempered by fading.
-    v4.6: expanded structure conflict to 1h + daily RSI near-35 recovery handling."""
+    v4.7: refined for daily RSI near/below 30 + deeper oversold bounce credit."""
     weights = {"1d": 4.0, "4h": 3.0, "1h": 2.0, "15m": 1.0}
     score = 0.0
     total_w = 0.0
@@ -227,7 +227,7 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     m15 = snapshots.get("15m") or {}
     flush_active = daily.get("flush_rebound") or h1.get("flush_rebound") or h4.get("flush_rebound")
     fading_active = daily.get("rebound_fading") or h1.get("rebound_fading") or h4.get("rebound_fading")
-    if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 36:
+    if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 32:
         short_term_recovery = True
     # structure conflict: lower TF (4h or 1h) higher/mixed structure while daily lower
     structure_conflict = (
@@ -250,9 +250,9 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
         if s.get("bounce_score", 0) > 60:
             bias += 1.0
         if s.get("rsi", 50) < 25:
-            bias += 0.7  # slight boost for extreme oversold (esp 4H)
-        elif s.get("rsi", 50) < 35 and tf == "4h":
-            bias += 0.3  # mild for recovering from extreme
+            bias += 0.8  # stronger boost for extreme oversold
+        elif s.get("rsi", 50) < 32 and tf == "1d":
+            bias += 0.4  # mild for deeper recovering from extreme on daily
         # stronger credit when short-term recovery coincides with flush-rebound, tempered if fading
         if short_term_recovery and tf in ("1h", "15m"):
             credit = 1.2 if flush_active else 0.8

@@ -2,23 +2,23 @@
 
 Clean rebuild of the leverage signal + paper trading system.
 
-## Current Market Snapshot (as of ~2026-12-14 04:00 IST)
+## Current Market Snapshot (as of ~2026-12-16 04:00 IST)
 
-**BTCUSD ~ $47,820** (consolidating after Dec 12 pullback from the Dec 9–10 relief bounce to ~$50.5k; Dec 5 flush lows ~$40.8–42k; recent range ~$46.4k–$48.7k; 24h roughly flat to mildly positive)
+**BTCUSD ~ $45,150–$45,200** (continued decline after Dec 14 ~$47.8k reading; Dec 15 tagged ~$43.7k lows then partial recovery; Dec 5 flush lows ~$40.8–42k still the recent extreme; range compressing lower).
 
-Multi-TF chart read (full chart pass using live OKX candles):
+Multi-TF chart read (full chart pass using live/recent candles):
 
-- **1d**: Price $47,820 | RSI 35.1 (oversold recovering) | ADX 56.4 (strong) | Structure LOWER_HIGHS_LOWER_LOWS | Bounce 39.0 | Flush-rebound=True, rebound-fading=True | SMA20 ~$52.8k (-9.3%), SMA50 ~$64.0k | EMA bearish | long_caution=True | MACD hist +288 (recovering).
-- **4h**: Price $47,816 | RSI 62.4 (neutral-bullish, recovered) | ADX 43.5 | Structure still LOWER_HIGHS_LOWER_LOWS | Bounce 10.0 | SMA20/50 near price (slightly above) | EMA bearish | long_caution=False | MACD hist +84.
-- **1h**: Price $47,816 | RSI 37.2 | ADX 34.6 | Structure HIGHER_HIGHS_HIGHER_LOWS | Bounce 5.0 | near SMAs | EMA not bearish | MACD hist -29.
-- **15m**: Price $47,816 | RSI 37.9 | ADX 23.7 | Structure HIGHER_HIGHS_HIGHER_LOWS | Bounce 5.0 | consolidating | EMA bearish.
+- **1d**: Price ~$45,180 | RSI ~29.0 (oversold, deepened from prior ~35) | ADX ~48–56 (strong) | Structure LOWER_HIGHS_LOWER_LOWS | Bounce elevated (RSI <30 + ~12% below SMA20) | Flush-rebound=True, rebound-fading=True | SMA20 ~$51.5k (~-12%), SMA50 ~$63k | EMA bearish | long_caution=True | MACD hist recovering positive but structure dominates.
+- **4h**: Price ~$45,180 | RSI ~40.7 (neutral, recovering) | ADX moderate | Structure still LOWER_HIGHS_LOWER_LOWS | Bounce moderated | SMA20/50 above price | EMA bearish | long_caution elevated.
+- **1h**: Price ~$45,180 | RSI ~45–46 | ADX lower | Structure mixed/higher attempt | Bounce low-moderate | near short SMAs | EMA mixed.
+- **15m**: Price ~$45,180 | RSI ~46 | ADX low | Structure mixed | consolidating near lows.
 
-Funding mild, Fear & Greed extreme fear range, OI context supportive of prior short liquidations on bounce.
+Funding mild positive (~+0.01% 8h on Binance/OKX/Bybit — longs paying, not extreme). Fear & Greed remains extreme fear range. OI context shows prior liquidation activity on the flush/bounce.
 
 **Implication for signals:**
-- Confluence / multi-TF consensus: DOWNTREND_CAUTION / MILD_SHORT_BIAS (score ~-2.16). Flush-rebound active but fading; higher TF (1d/4h) still control with high ADX + lower structure. Lower TFs (1h/15m) showing higher structure — potential early higher-low attempt but not yet confirmed on 4h.
-- Bounce potential moderated on Daily (RSI recovering but fading flag + high ADX). Avoid aggressive shorts without rejection + OI rise against price; higher TF trend continuation risk remains until 4h structure shifts to higher lows.
-- Consensus remains cautious with bounce watch. Next confirmation would be 4h higher-low hold + RSI sustained above 50 on lower TFs aligning with daily recovery.
+- Confluence / multi-TF consensus: DOWNTREND_CAUTION / MILD_SHORT_BIAS (score more negative than prior ~-2.16 due to deeper daily RSI + continued LL structure). Flush-rebound active but fading; higher TF (1d/4h) control with high ADX + lower structure. Lower TFs show only mild recovery attempts.
+- Bounce potential elevated on Daily (RSI ~29 + distance below SMA20) but tempered by high ADX, LL structure, and mild positive funding. Avoid aggressive shorts without clear rejection + rising OI against price; higher TF trend continuation risk remains until 4h structure shifts to higher lows.
+- Consensus remains cautious with stronger bounce watch. Next confirmation would be 4h higher-low hold + RSI sustained above 50 on lower TFs aligning with daily recovery.
 
 ## Key Modules
 
@@ -29,11 +29,11 @@ Funding mild, Fear & Greed extreme fear range, OI context supportive of prior sh
 
 ## Amendments (R&D cycle — Dec 2026)
 
-- Full chart review completed (Dec 14): BTC consolidating ~$47.8k after the Dec 5 flush to ~$40.8k, Dec 9-10 relief to ~$50.5k, and Dec 12 pullback. Daily RSI 35.1 recovering, high ADX 56, LL structure, flush+fading flags. 4h RSI 62 but still LL structure. 1h/15m now HH/HL structure. Consensus DOWNTREND_CAUTION / MILD_SHORT_BIAS.
-- Enhanced `chart_read.py` v4.6: expanded structure-conflict detection to include 1h higher/mixed structure vs daily lower (captures current 1h HH/HL vs daily LL), refined short-term recovery threshold slightly for daily RSI near 35, added note on 4h RSI recovery while structure lags.
-- Updated live market snapshot reflecting ~$47.8k levels and current multi-TF readings.
+- Full chart review completed (Dec 16): BTC ~$45.15–45.2k after further leg down from Dec 14 levels. Daily RSI ~29 (deeper oversold), high ADX, LL structure, flush+fading flags. 4h RSI ~41 recovering but structure lags. Consensus DOWNTREND_CAUTION / MILD_SHORT_BIAS with elevated bounce watch.
+- Enhanced `chart_read.py` v4.7: refined short-term recovery threshold for daily RSI near/below 30, added deeper oversold bounce credit on 1d, strengthened notes on high-ADX continuation risk even with recovering lower-TF RSI.
+- Updated live market snapshot reflecting ~$45.2k levels and current multi-TF readings.
 - App source remains fragmented for size; recommend consolidating into single `app.py` for maintainability.
-- Next R&D: monitor for 4h structure shift to higher lows to reduce caution bias; integrate live OI/cluster data more robustly into confluence; consider volume-profile or MACD divergence confirmation on rebound attempts; test recovering RSI + lower TF structure signals in high-ADX environments.
+- Next R&D: monitor for 4h structure shift to higher lows to reduce caution bias; integrate live OI/cluster data more robustly into confluence; consider volume-profile or MACD divergence confirmation on rebound attempts; test recovering RSI + lower TF structure signals in high-ADX environments with deeper oversold daily readings.
 
 ## Paper Bot
 

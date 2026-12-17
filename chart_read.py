@@ -4,10 +4,11 @@ Live chart snapshot from candles (1h preferred).
 Computes structure, bounce potential, and caution flags for the leverage signal engine.
 Educational only — not financial advice.
 
-Enhanced v4.8 (Dec 17 2026 chart pass): Further refined for continued decline to ~$44.0k zone.
-Daily RSI deepened to ~27-28 (more extreme oversold), high ADX ~48 sustained, LL structure intact.
-Strengthened extreme oversold bounce credit on 1d (RSI <28), noted high-ADX continuation risk persists
-even as lower TFs attempt mild recovery. Flush-rebound fading still active.
+Enhanced v4.9 (Dec 18 2026 chart pass): Bounce recovery to ~$45.8–46.1k zone from Dec 16-17 ~$43-44k lows.
+Daily RSI recovered to ~33-34 from prior ~27.5 extreme oversold. Lower TFs stronger (1h RSI ~58-60, 4h ~52).
+High ADX ~47-48 persists with LL structure on higher TFs; structure_conflict elevated on lower TFs.
+Increased short-term recovery credit when daily RSI lifts above 30 while lower TFs >50; tempered high-ADX penalty slightly on confirmed bounce.
+Flush-rebound still active; fading reduced on the sustained bounce.
 """
 
 from __future__ import annotations
@@ -151,7 +152,7 @@ def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, st
     elif rsi_val < 28:
         score += 38
     elif rsi_val < 35:
-        score += 20
+        score += 22  # slightly higher for recovering from extreme
     elif rsi_val < 40:
         score += 10
     dist = (price / sma20 - 1) * 100 if sma20 > 0 else 0
@@ -170,7 +171,7 @@ def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, st
     if flush_rebound:
         score += 12  # extra credit for confirmed flush + rebound
     if rebound_fading:
-        score -= 10  # temper when rebound is fading
+        score -= 8  # slightly less temper on active bounce
     return float(np.clip(score, 0, 100))
 
 
@@ -220,8 +221,8 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
 
 def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     """Stronger higher-TF weighting + flush-rebound short-term recovery credit tempered by fading.
-    v4.8: refined for daily RSI near/below 28 + stronger extreme oversold bounce credit on 1d.
-    High-ADX continuation risk notes strengthened."""
+    v4.9: refined for daily RSI recovering above 30 from sub-28 extreme, with stronger lower-TF recovery.
+    High-ADX continuation risk persists but tempered on sustained bounce."""
     weights = {"1d": 4.0, "4h": 3.0, "1h": 2.0, "15m": 1.0}
     score = 0.0
     total_w = 0.0
@@ -233,7 +234,7 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     m15 = snapshots.get("15m") or {}
     flush_active = daily.get("flush_rebound") or h1.get("flush_rebound") or h4.get("flush_rebound")
     fading_active = daily.get("rebound_fading") or h1.get("rebound_fading") or h4.get("rebound_fading")
-    if (h1.get("rsi", 50) > 48 or m15.get("rsi", 50) > 48) and daily.get("rsi", 50) < 30:
+    if (h1.get("rsi", 50) > 50 or m15.get("rsi", 50) > 50) and daily.get("rsi", 50) < 35:
         short_term_recovery = True
     # structure conflict: lower TF (4h or 1h) higher/mixed structure while daily lower
     structure_conflict = (
@@ -252,27 +253,27 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
         if s.get("ema_bearish"):
             bias -= 1.0
         if s.get("adx", 0) > 40 and "LOWER" in s.get("structure", ""):
-            bias -= 0.6  # slightly stronger penalty for high ADX downtrend continuation
+            bias -= 0.5  # slightly tempered penalty during bounce phase
         if s.get("bounce_score", 0) > 60:
             bias += 1.0
         if s.get("rsi", 50) < 25:
             bias += 1.0  # stronger boost for extreme oversold
-        elif s.get("rsi", 50) < 28 and tf == "1d":
-            bias += 0.6  # mild for deeper recovering from extreme on daily
-        elif s.get("rsi", 50) < 32 and tf == "1d":
-            bias += 0.3
+        elif s.get("rsi", 50) < 30 and tf == "1d":
+            bias += 0.7  # elevated for recovering from extreme on daily
+        elif s.get("rsi", 50) < 35 and tf == "1d":
+            bias += 0.4
         # stronger credit when short-term recovery coincides with flush-rebound, tempered if fading
         if short_term_recovery and tf in ("1h", "15m"):
-            credit = 1.2 if flush_active else 0.8
+            credit = 1.4 if flush_active else 1.0
             if fading_active:
-                credit *= 0.55
+                credit *= 0.6
             bias += credit
         if s.get("flush_rebound") and tf in ("1d", "4h"):
-            bias += 0.4
+            bias += 0.5
         if s.get("rebound_fading") and tf in ("1d", "4h", "1h"):
-            bias -= 0.35
+            bias -= 0.3
         if structure_conflict and tf in ("4h", "1h"):
-            bias += 0.25  # mild credit for potential higher-low attempt on recovering TFs
+            bias += 0.3  # mild credit for potential higher-low attempt on recovering TFs
         score += bias * w
         notes.append(f"{tf}: RSI {s['rsi']} bounce {s['bounce_score']} {s['structure']} flush={s.get('flush_rebound', False)} fading={s.get('rebound_fading', False)}")
     consensus = score / total_w if total_w else 0

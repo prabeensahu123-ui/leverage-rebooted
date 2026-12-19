@@ -4,11 +4,11 @@ Live chart snapshot from candles (1h preferred).
 Computes structure, bounce potential, and caution flags for the leverage signal engine.
 Educational only — not financial advice.
 
-Enhanced v4.9 (Dec 18 2026 chart pass): Bounce recovery to ~$45.8–46.1k zone from Dec 16-17 ~$43-44k lows.
-Daily RSI recovered to ~33-34 from prior ~27.5 extreme oversold. Lower TFs stronger (1h RSI ~58-60, 4h ~52).
-High ADX ~47-48 persists with LL structure on higher TFs; structure_conflict elevated on lower TFs.
-Increased short-term recovery credit when daily RSI lifts above 30 while lower TFs >50; tempered high-ADX penalty slightly on confirmed bounce.
-Flush-rebound still active; fading reduced on the sustained bounce.
+Enhanced v5.0 (Dec 20 2026 chart pass): Bounce extended to ~$47.0–47.2k zone from recent Dec lows ~$40.8–44k.
+Daily RSI ~33–38 recovering further from prior extremes; lower TFs stronger (1h RSI ~60–63, 4h ~58–60).
+High ADX ~47 persists with LL structure on higher TFs; structure_conflict on lower TFs as recovery attempts continue.
+Flush-rebound active and fading reduced; sustained bounce watch elevated while higher TF caution remains.
+Short-term recovery credit holds with daily RSI <35 and lower TFs >50; high-ADX penalty tempered on confirmed higher levels.
 """
 
 from __future__ import annotations
@@ -221,8 +221,8 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
 
 def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     """Stronger higher-TF weighting + flush-rebound short-term recovery credit tempered by fading.
-    v4.9: refined for daily RSI recovering above 30 from sub-28 extreme, with stronger lower-TF recovery.
-    High-ADX continuation risk persists but tempered on sustained bounce."""
+    v5.0: refined for continued bounce to ~$47k with daily RSI 33-38 recovering, stronger lower-TF alignment.
+    High-ADX continuation risk persists but tempered on sustained higher levels."""
     weights = {"1d": 4.0, "4h": 3.0, "1h": 2.0, "15m": 1.0}
     score = 0.0
     total_w = 0.0

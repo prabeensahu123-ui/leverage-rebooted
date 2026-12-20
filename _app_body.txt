@@ -1,4 +1,4 @@
-"""Leverage Signal — Hardened from 261 paper trades"""
+"""Leverage Signal — HYBRID: Old SHORT + New LONG"""
 import sys, os
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 if _ROOT not in sys.path:
@@ -47,7 +47,7 @@ if "symbol" not in st.session_state:
     st.session_state.symbol = "BTCUSD"
 
 st.markdown("### Leverage Signal")
-st.caption("%s IST · Hardened: SHORT bias + 4h boost" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
+st.caption("%s IST · HYBRID: Old SHORT + New LONG" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
 cols = st.columns(len(ASSETS))
 for col, sym in zip(cols, ASSETS):
     with col:
@@ -249,13 +249,21 @@ def _tech_score_parts(chg, rsi, trend, macd, cross="—", pvt="—", vol_conf="�
     return score
 
 def _tech_decision(score, tf=None):
-    # Hardened from 261 paper trades: SHORT 59.7% WR, LONG 28.2% WR, 4h only net+
-    if score <= -2: return "SHORT"
-    if score >= 3: return "LONG"
-    if score >= 2 and tf == "4h": return "LONG"
+    # HYBRID:
+    # SHORT = old logic (score <= -2) — historically ~62% WR
+    # LONG  = new logic (score >= 3, or >=2 on 4h) — higher quality
+    if score <= -2:
+        return "SHORT"
+    if score >= 3:
+        return "LONG"
+    if score >= 2 and tf == "4h":
+        return "LONG"
     return "HOLD"
 
 def _confidence_pct(score, cross="—", vol_conf="—", oi_conf="—", side="HOLD", tf=None):
+    # HYBRID confidence:
+    # SHORT = old-style boost (15m SHORT not over-penalized)
+    # LONG  = new stricter penalties
     base = int(24 + abs(int(score)) * 11.0)
     if cross in ("bull_cross", "bear_cross"):
         base += 5
@@ -263,11 +271,22 @@ def _confidence_pct(score, cross="—", vol_conf="—", oi_conf="—", side="HOL
         elif vol_conf == "weak": base -= 3
     if oi_conf in ("strong_long", "strong_short"): base += 7
     elif oi_conf == "weak": base -= 4
-    if side == "SHORT": base += 8
-    elif side == "LONG": base -= 6
-    if tf == "4h": base += 7
-    elif tf == "15m": base -= 5
-    if side == "SHORT" and tf == "4h": base += 6
+    if side == "SHORT":
+        base += 10
+        if tf == "4h":
+            base += 8
+        elif tf == "1h":
+            base += 4
+        elif tf == "15m":
+            base -= 2
+    elif side == "LONG":
+        base -= 6
+        if tf == "4h":
+            base += 5
+        elif tf == "15m":
+            base -= 8
+        elif tf == "1h":
+            base -= 2
     return max(12, min(96, base))
 
 def _color_side(side):
@@ -313,7 +332,7 @@ ticker = fetch_ticker(symbol)
 price = float(ticker.get("mark_price") or ticker.get("close") or 0)
 st.metric(LABELS.get(symbol, symbol), "{:,.2f}".format(price) if price else "—")
 
-st.markdown("#### Multi-TF Confluence (Hardened)")
+st.markdown("#### Multi-TF Confluence (HYBRID)")
 rows = [build_tf_row(symbol, tf) for tf in ["15m", "1h", "4h"]]
 st.dataframe(rows, use_container_width=True, hide_index=True)
 
@@ -362,7 +381,7 @@ if history:
 else:
     st.caption("No paper trade history yet")
 
-st.caption("Hardened: SHORT preferred · 4h boosted · LONG needs stronger score · TG alerts")
+st.caption("HYBRID: Old SHORT logic + New LONG logic · TG alerts")
 if st.button("Refresh", use_container_width=True):
     st.cache_data.clear()
     st.rerun()

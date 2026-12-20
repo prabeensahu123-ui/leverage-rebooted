@@ -4,11 +4,11 @@ Live chart snapshot from candles (1h preferred).
 Computes structure, bounce potential, and caution flags for the leverage signal engine.
 Educational only — not financial advice.
 
-Enhanced v5.0 (Dec 20 2026 chart pass): Bounce extended to ~$47.0–47.2k zone from recent Dec lows ~$40.8–44k.
-Daily RSI ~33–38 recovering further from prior extremes; lower TFs stronger (1h RSI ~60–63, 4h ~58–60).
-High ADX ~47 persists with LL structure on higher TFs; structure_conflict on lower TFs as recovery attempts continue.
-Flush-rebound active and fading reduced; sustained bounce watch elevated while higher TF caution remains.
-Short-term recovery credit holds with daily RSI <35 and lower TFs >50; high-ADX penalty tempered on confirmed higher levels.
+Enhanced v5.1 (Dec 21 2026 chart pass): Mild pullback/consolidation from prior ~$47.0–47.2k bounce high to ~$46.35–46.45k zone (Dec 20 close ~$46.39k, -1.5% 24h).
+Daily RSI ~33–37 still recovering from extremes but not accelerating; high ADX ~45 persists with LL structure on higher TFs.
+Flush-rebound from Dec lows ~$40.8k remains active; rebound-fading watch elevated after rejection from $47.4k area (fade >3% from recent high).
+Lower TFs mixed/neutral on the dip; short-term recovery credit holds with daily RSI <35 but tempered by fading and structure.
+High-ADX penalty retained with mild temper only on confirmed holds above $46k; avoid aggressive longs without 4h higher-low confirmation.
 """
 
 from __future__ import annotations
@@ -171,7 +171,7 @@ def bounce_score(rsi_val: float, price: float, sma20: float, vol_spike: bool, st
     if flush_rebound:
         score += 12  # extra credit for confirmed flush + rebound
     if rebound_fading:
-        score -= 8  # slightly less temper on active bounce
+        score -= 10  # slightly stronger temper on fading after higher rejection
     return float(np.clip(score, 0, 100))
 
 
@@ -221,8 +221,8 @@ def snapshot(candles: List[Dict]) -> Optional[Dict[str, Any]]:
 
 def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
     """Stronger higher-TF weighting + flush-rebound short-term recovery credit tempered by fading.
-    v5.0: refined for continued bounce to ~$47k with daily RSI 33-38 recovering, stronger lower-TF alignment.
-    High-ADX continuation risk persists but tempered on sustained higher levels."""
+    v5.1: refined for mild pullback to ~$46.4k from $47k, daily RSI 33-37, elevated fading watch after $47.4k rejection.
+    High-ADX continuation risk persists; bounce credit tempered until higher-low hold confirmed."""
     weights = {"1d": 4.0, "4h": 3.0, "1h": 2.0, "15m": 1.0}
     score = 0.0
     total_w = 0.0
@@ -266,12 +266,12 @@ def multi_tf_snapshot(snapshots: Dict[str, Dict]) -> Dict[str, Any]:
         if short_term_recovery and tf in ("1h", "15m"):
             credit = 1.4 if flush_active else 1.0
             if fading_active:
-                credit *= 0.6
+                credit *= 0.55  # slightly stronger temper on elevated fading
             bias += credit
         if s.get("flush_rebound") and tf in ("1d", "4h"):
             bias += 0.5
         if s.get("rebound_fading") and tf in ("1d", "4h", "1h"):
-            bias -= 0.3
+            bias -= 0.4  # mild increase on fading after rejection
         if structure_conflict and tf in ("4h", "1h"):
             bias += 0.3  # mild credit for potential higher-low attempt on recovering TFs
         score += bias * w

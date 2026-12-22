@@ -1,4 +1,4 @@
-"""Leverage Signal — HYBRID: Old SHORT + New LONG"""
+"""Leverage Signal — HYBRID + PairAlign column"""
 import sys, os
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 if _ROOT not in sys.path:
@@ -29,6 +29,7 @@ def now_ist():
 DELTA = "https://api.india.delta.exchange"
 ASSETS = ["BTCUSD", "ETHUSD", "SOLUSD", "XAUTUSD", "PAXGUSD"]
 LABELS = {"BTCUSD": "BTC", "ETHUSD": "ETH", "SOLUSD": "SOL", "XAUTUSD": "XAUT", "PAXGUSD": "PAXG"}
+PAIR_MAP = {"BTCUSD": "ETHUSD", "ETHUSD": "BTCUSD", "XAUTUSD": "PAXGUSD", "PAXGUSD": "XAUTUSD"}
 STATE_FILE = "algo_bot/state.json"
 CONF_TFS = {
     "15m": {"resolution": "15m", "days": 5, "label": "15m"},
@@ -47,7 +48,7 @@ if "symbol" not in st.session_state:
     st.session_state.symbol = "BTCUSD"
 
 st.markdown("### Leverage Signal")
-st.caption("%s IST · HYBRID: Old SHORT + New LONG" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
+st.caption("%s IST · HYBRID + PairAlign" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
 cols = st.columns(len(ASSETS))
 for col, sym in zip(cols, ASSETS):
     with col:
@@ -249,9 +250,7 @@ def _tech_score_parts(chg, rsi, trend, macd, cross="—", pvt="—", vol_conf="�
     return score
 
 def _tech_decision(score, tf=None):
-    # HYBRID:
-    # SHORT = old logic (score <= -2) — historically ~62% WR
-    # LONG  = new logic (score >= 3, or >=2 on 4h) — higher quality
+    # HYBRID: SHORT=old (<= -2), LONG=new (>=3 or >=2 on 4h)
     if score <= -2:
         return "SHORT"
     if score >= 3:
@@ -261,9 +260,6 @@ def _tech_decision(score, tf=None):
     return "HOLD"
 
 def _confidence_pct(score, cross="—", vol_conf="—", oi_conf="—", side="HOLD", tf=None):
-    # HYBRID confidence:
-    # SHORT = old-style boost (15m SHORT not over-penalized)
-    # LONG  = new stricter penalties
     base = int(24 + abs(int(score)) * 11.0)
     if cross in ("bull_cross", "bear_cross"):
         base += 5
@@ -273,21 +269,45 @@ def _confidence_pct(score, cross="—", vol_conf="—", oi_conf="—", side="HOL
     elif oi_conf == "weak": base -= 4
     if side == "SHORT":
         base += 10
-        if tf == "4h":
-            base += 8
-        elif tf == "1h":
-            base += 4
-        elif tf == "15m":
-            base -= 2
+        if tf == "4h": base += 8
+        elif tf == "1h": base += 4
+        elif tf == "15m": base -= 2
     elif side == "LONG":
         base -= 6
-        if tf == "4h":
-            base += 5
-        elif tf == "15m":
-            base -= 8
-        elif tf == "1h":
-            base -= 2
+        if tf == "4h": base += 5
+        elif tf == "15m": base -= 8
+        elif tf == "1h": base -= 2
     return max(12, min(96, base))
+
+def _partner_side(partner_symbol, tf_key):
+    # Extra-column helper only. Does not change main Tech decision.
+    if not partner_symbol:
+        return "HOLD"
+    cfg = CONF_TFS.get(tf_key) or CONF_TFS.get("1h")
+    candles = fetch_candles(partner_symbol, cfg["resolution"], cfg["days"])
+    if not candles:
+        return "HOLD"
+    closes = [float(x["close"]) for x in candles]
+    volumes = [float(x.get("volume") or 0) for x in candles]
+    chg = tf_price_change(candles)
+    rsi = rsi_from_closes(closes) if closes else None
+    trend = _trend_bias(closes)
+    macd = _macd_bias(closes)
+    cross = _ma_ema_cross(closes)
+    pvt = _pvt_bias(closes, volumes)
+    vol_conf = _volume_on_cross(volumes, cross)
+    oi_dir, oi_conf = _oi_bias(partner_symbol, chg)
+    raw = _tech_score_parts(chg, rsi, trend, macd, cross, pvt, vol_conf, oi_conf)
+    return _tech_decision(raw, tf=cfg["label"])
+
+def _pair_align(side, partner_side, has_pair):
+    if not has_pair:
+        return "—"
+    if side == "HOLD" or partner_side == "HOLD":
+        return "NEUTRAL"
+    if side == partner_side:
+        return "ALIGN"
+    return "CONFLICT"
 
 def _color_side(side):
     if side == "LONG": return "🟢 LONG"
@@ -314,6 +334,10 @@ def build_tf_row(symbol, tf_key):
     last_price = closes[-1] if closes else None
     atr = _atr(candles)
     tgt_price, tgt_pct = _projected_target(last_price, tech, atr, mult=1.8)
+    # PairAlign = extra column only (does not change Tech)
+    partner = PAIR_MAP.get(symbol)
+    partner_side = _partner_side(partner, tf_key) if partner else "HOLD"
+    pair_col = _pair_align(tech, partner_side, bool(partner))
     return {
         "TF": cfg["label"],
         "Chg%": round(chg, 2) if chg is not None else "—",
@@ -323,6 +347,7 @@ def build_tf_row(symbol, tf_key):
         "Vol@Cross": vol_conf,
         "OI+Price": oi_conf.replace("_", " "),
         "Tech": _color_side(tech),
+        "PairAlign": pair_col,
         "Conf%": conf_pct,
         "Target": tgt_price,
         "Move": tgt_pct,
@@ -332,7 +357,7 @@ ticker = fetch_ticker(symbol)
 price = float(ticker.get("mark_price") or ticker.get("close") or 0)
 st.metric(LABELS.get(symbol, symbol), "{:,.2f}".format(price) if price else "—")
 
-st.markdown("#### Multi-TF Confluence (HYBRID)")
+st.markdown("#### Multi-TF Confluence (HYBRID + PairAlign)")
 rows = [build_tf_row(symbol, tf) for tf in ["15m", "1h", "4h"]]
 st.dataframe(rows, use_container_width=True, hide_index=True)
 
@@ -381,7 +406,7 @@ if history:
 else:
     st.caption("No paper trade history yet")
 
-st.caption("HYBRID: Old SHORT logic + New LONG logic · TG alerts")
+st.caption("HYBRID + PairAlign (BTC-ETH / XAUT-PAXG) · Tech engine unchanged · TG alerts")
 if st.button("Refresh", use_container_width=True):
     st.cache_data.clear()
     st.rerun()

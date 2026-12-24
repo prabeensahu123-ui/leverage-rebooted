@@ -1,4 +1,4 @@
-"""Leverage Signal — HYBRID + PairAlign column"""
+"""Leverage Signal — HYBRID + PairAlign + EMA_MTF"""
 import sys, os
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 if _ROOT not in sys.path:
@@ -36,6 +36,13 @@ CONF_TFS = {
     "1h": {"resolution": "1h", "days": 7, "label": "1h"},
     "4h": {"resolution": "4h", "days": 30, "label": "4h"},
 }
+# Plan A: EMA multi-TF display only (does not change Tech decision)
+EMA_MTF_TFS = [
+    {"key": "15m", "resolution": "15m", "days": 5},
+    {"key": "30m", "resolution": "30m", "days": 7},
+    {"key": "1h", "resolution": "1h", "days": 7},
+    {"key": "4h", "resolution": "4h", "days": 30},
+]
 try:
     from funding_confluence import run_confluence, position_size, funding_regime, REGIME_BIAS
 except Exception:
@@ -48,7 +55,7 @@ if "symbol" not in st.session_state:
     st.session_state.symbol = "BTCUSD"
 
 st.markdown("### Leverage Signal")
-st.caption("%s IST · HYBRID + PairAlign" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
+st.caption("%s IST · HYBRID + PairAlign + EMA_MTF" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
 cols = st.columns(len(ASSETS))
 for col, sym in zip(cols, ASSETS):
     with col:
@@ -250,7 +257,6 @@ def _tech_score_parts(chg, rsi, trend, macd, cross="—", pvt="—", vol_conf="�
     return score
 
 def _tech_decision(score, tf=None):
-    # HYBRID: SHORT=old (<= -2), LONG=new (>=3 or >=2 on 4h)
     if score <= -2:
         return "SHORT"
     if score >= 3:
@@ -308,6 +314,38 @@ def _pair_align(side, partner_side, has_pair):
         return "ALIGN"
     return "CONFLICT"
 
+def _ema_bias_for_tf(symbol, resolution, days):
+    candles = fetch_candles(symbol, resolution, days)
+    if not candles or len(candles) < 25:
+        return "—"
+    closes = [float(x["close"]) for x in candles]
+    return _ma_ema_cross(closes)
+
+def _ema_mtf_label(symbol):
+    # Display only: 15m/30m/1h/4h EMA alignment — does not gate Tech
+    biases = []
+    for tf in EMA_MTF_TFS:
+        b = _ema_bias_for_tf(symbol, tf["resolution"], tf["days"])
+        biases.append((tf["key"], b))
+    dirs = []
+    for k, b in biases:
+        if b in ("bull_cross", "bull"):
+            dirs.append("bull")
+        elif b in ("bear_cross", "bear"):
+            dirs.append("bear")
+        else:
+            dirs.append("flat")
+    bull_n = dirs.count("bull")
+    bear_n = dirs.count("bear")
+    total = len(dirs)
+    if bull_n >= 3:
+        return "BULL %d/%d" % (bull_n, total)
+    if bear_n >= 3:
+        return "BEAR %d/%d" % (bear_n, total)
+    if bull_n == 0 and bear_n == 0:
+        return "FLAT"
+    return "MIXED %dB/%dS" % (bull_n, bear_n)
+
 def _color_side(side):
     if side == "LONG": return "🟢 LONG"
     if side == "SHORT": return "🔴 SHORT"
@@ -336,11 +374,13 @@ def build_tf_row(symbol, tf_key):
     partner = PAIR_MAP.get(symbol)
     partner_side = _partner_side(partner, tf_key) if partner else "HOLD"
     pair_col = _pair_align(tech, partner_side, bool(partner))
+    ema_mtf = _ema_mtf_label(symbol)
     return {
         "TF": cfg["label"],
         "Chg%": round(chg, 2) if chg is not None else "—",
         "RSI": round(rsi, 1) if rsi is not None else "—",
         "EMA Cross": cross.replace("_", " "),
+        "EMA_MTF": ema_mtf,
         "PVT": pvt,
         "Vol@Cross": vol_conf,
         "OI+Price": oi_conf.replace("_", " "),
@@ -355,7 +395,7 @@ ticker = fetch_ticker(symbol)
 price = float(ticker.get("mark_price") or ticker.get("close") or 0)
 st.metric(LABELS.get(symbol, symbol), "{:,.2f}".format(price) if price else "—")
 
-st.markdown("#### Multi-TF Confluence (HYBRID + PairAlign)")
+st.markdown("#### Multi-TF Confluence (HYBRID + PairAlign + EMA_MTF)")
 rows = [build_tf_row(symbol, tf) for tf in ["15m", "1h", "4h"]]
 st.dataframe(rows, use_container_width=True, hide_index=True)
 
@@ -404,7 +444,7 @@ if history:
 else:
     st.caption("No paper trade history yet")
 
-st.caption("HYBRID + PairAlign (BTC-ETH / XAUT-PAXG) · Tech engine unchanged · TG alerts")
+st.caption("HYBRID + PairAlign + EMA_MTF (15m/30m/1h/4h display only) · Tech unchanged")
 if st.button("Refresh", use_container_width=True):
     st.cache_data.clear()
     st.rerun()

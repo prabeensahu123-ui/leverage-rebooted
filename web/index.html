@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Leverage Rebooted — Multi-Asset Perp Signal Terminal</title>
+  <meta name="description" content="Real-time Delta Exchange India perpetual futures signal terminal with multi-timeframe confluence, Bollinger Bands, RSI, ADX regime filters, squeeze scanner, structure entry planner, funding matrix, position sizer, and paper trading analytics." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d2130'/%3E%3Cpath d='M6 22l6-6 5 4 9-9M20 11h6v6' stroke='%2310b981' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 17 9 11 13 15 21 7"></polyline>
+            <polyline points="15 7 21 7 21 13"></polyline>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-title">Leverage Rebooted</span>
+          <span class="brand-sub">Delta Perp Signal Terminal</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Workspace views">
+        <button class="nav-tab active" data-tab="overview" id="tab-overview" role="tab" aria-selected="true">Signal Desk</button>
+        <button class="nav-tab" data-tab="confluence" id="tab-confluence" role="tab" aria-selected="false">Funding Matrix</button>
+        <button class="nav-tab" data-tab="sizer" id="tab-sizer" role="tab" aria-selected="false">Position Sizer</button>
+        <button class="nav-tab" data-tab="paper" id="tab-paper" role="tab" aria-selected="false">Paper Bot</button>
+      </nav>
+
+      <div class="topbar-meta">
+        <div class="meta-item" id="session-meta" title="Current trading session">—</div>
+        <div class="meta-item mono" id="dvol-meta" title="Deribit BTC DVOL">DVOL —</div>
+        <div class="meta-item mono" id="clock-meta">--:-- IST</div>
+        <button class="btn-icon" id="btn-refresh" title="Refresh live data" aria-label="Refresh live data">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path>
+            <polyline points="21 3 21 8 16 8"></polyline>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Global Asset Ticker Strip -->
+    <section class="asset-strip" id="asset-strip" aria-label="Tracked perpetual contracts">
+      <div class="asset-strip-loading">Loading live Delta Exchange India feeds…</div>
+    </section>
+
+    <!-- ============ VIEW: SIGNAL DESK ============ -->
+    <section class="view active" id="view-overview" role="tabpanel">
+      <div class="hero-bar card" id="hero-bar">
+        <div class="hero-primary">
+          <div class="hero-symbol-row">
+            <h1 id="hero-symbol">BTCUSD</h1>
+            <span class="hero-name" id="hero-name">Bitcoin Perp</span>
+            <span class="signal-tag neutral" id="hero-4h-bias">4H HOLD</span>
+          </div>
+          <div class="hero-price-row">
+            <span class="hero-price mono" id="hero-price">—</span>
+            <span class="hero-chg mono" id="hero-chg">—</span>
+          </div>
+        </div>
+        <div class="hero-stats" id="hero-stats">
+          <div class="stat-cell">
+            <span class="stat-label">Spot / Basis</span>
+            <span class="stat-val mono" id="stat-basis">—</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Funding (8h)</span>
+            <span class="stat-val mono" id="stat-funding">—</span>
+            <span class="stat-sub" id="stat-funding-regime">—</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Open Interest</span>
+            <span class="stat-val mono" id="stat-oi">—</span>
+            <span class="stat-sub mono" id="stat-oi-chg">—</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">24h Turnover</span>
+            <span class="stat-val mono" id="stat-turnover">—</span>
+            <span class="stat-sub mono" id="stat-range">—</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">MTF Summary</span>
+            <span class="stat-val mono" id="stat-mtf-align">—</span>
+            <span class="stat-sub" id="stat-ema-mtf">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Pro Candlestick Chart -->
+      <section class="card chart-card" aria-label="Price chart">
+        <div class="chart-toolbar">
+          <div class="tf-group" role="group" aria-label="Chart timeframe">
+            <button class="tf-btn" data-tf="15m">15m</button>
+            <button class="tf-btn" data-tf="30m">30m</button>
+            <button class="tf-btn active" data-tf="1h">1h</button>
+            <button class="tf-btn" data-tf="4h">4h</button>
+            <button class="tf-btn" data-tf="1d">1d</button>
+          </div>
+          <div class="overlay-group" role="group" aria-label="Chart overlays">
+            <label class="toggle-chip"><input type="checkbox" id="opt-ema" checked /><span>EMA 9/21</span></label>
+            <label class="toggle-chip"><input type="checkbox" id="opt-bb" checked /><span>Bollinger</span></label>
+            <label class="toggle-chip"><input type="checkbox" id="opt-sr" checked /><span>S/R Levels</span></label>
+            <label class="toggle-chip"><input type="checkbox" id="opt-fc" checked /><span>Forecast</span></label>
+            <label class="toggle-chip"><input type="checkbox" id="opt-vol" checked /><span>Volume</span></label>
+            <label class="toggle-chip"><input type="checkbox" id="opt-rsi" checked /><span>RSI 14</span></label>
+          </div>
+          <div class="chart-actions">
+            <span class="chart-funding mono" id="chart-funding-info">—</span>
+            <button class="btn-subtle" id="btn-reset-zoom" title="Reset chart zoom">Reset</button>
+          </div>
+        </div>
+        <div class="chart-readout mono" id="chart-readout">Hover chart to inspect OHLCV, EMA9/21, Bollinger Bands &amp; RSI</div>
+        <div class="chart-wrap" id="chart-wrap">
+          <canvas id="main-chart"></canvas>
+        </div>
+      </section>
+
+      <!-- Multi-TF Confluence Table -->
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Multi-TF Confluence Matrix</h2>
+            <p class="section-sub">HYBRID scoring · ADX regime filter (&lt;18 dampen, &gt;25 boost) · PairAlign · 4h bias hierarchy</p>
+          </div>
+          <div class="mtf-tally mono" id="mtf-tally">—</div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table" id="confluence-table">
+            <thead>
+              <tr>
+                <th>TF</th>
+                <th>Decision</th>
+                <th>Conf%</th>
+                <th>Score</th>
+                <th>Chg%</th>
+                <th>RSI</th>
+                <th>EMA Cross</th>
+                <th>EMA MTF</th>
+                <th>PVT</th>
+                <th title="Volume confirmation on a fresh EMA9/21 cross (last 3 bars)">Vol@X</th>
+                <th>OI+Price</th>
+                <th>ADX (+DI/−DI)</th>
+                <th>Pair</th>
+                <th>Target (ATR)</th>
+              </tr>
+            </thead>
+            <tbody id="confluence-tbody">
+              <tr><td colspan="14" class="empty-cell">Loading multi-timeframe analysis…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Structure & Squeeze Intelligence Grid -->
+      <div class="two-col">
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>Structure Levels &amp; Entry Plan</h2>
+              <p class="section-sub">1h swing support/resistance · classic pivots · oriented SL/TP</p>
+            </div>
+            <span class="mono muted-sm" id="structure-pos-label">—</span>
+          </div>
+          <div id="structure-panel">
+            <div class="empty-cell">Loading structure levels…</div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>Squeeze Scanner &amp; Forecast</h2>
+              <p class="section-sub">ATR compression → expansion handoff across all 5 assets + Damped Holt ensemble</p>
+            </div>
+          </div>
+          <div id="squeeze-panel">
+            <div class="empty-cell">Scanning assets…</div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ============ VIEW: FUNDING MATRIX ============ -->
+    <section class="view" id="view-confluence" role="tabpanel">
+      <div class="two-col confluence-layout">
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>6-Point Funding Confluence Matrix</h2>
+              <p class="section-sub">Auto-seeded from live Delta funding, RSI &amp; 6h OI. Adjust discretionary inputs below.</p>
+            </div>
+            <button class="btn-subtle" id="btn-seed-confluence">Sync Live</button>
+          </div>
+          <form class="form-grid" id="confluence-form">
+            <label class="field">
+              <span>8h Funding Rate (%)</span>
+              <input type="number" step="0.001" id="cf-funding" value="0.006" />
+            </label>
+            <label class="field">
+              <span>1h RSI (14)</span>
+              <input type="number" step="0.1" id="cf-rsi" value="50" />
+            </label>
+            <label class="field">
+              <span>Long Account Share (%)</span>
+              <input type="number" step="0.5" id="cf-long-share" placeholder="Optional (e.g. 52)" />
+            </label>
+            <label class="field">
+              <span>OI Change (%)</span>
+              <input type="number" step="0.1" id="cf-oi-chg" value="0" />
+            </label>
+            <label class="field">
+              <span>Price Change (%)</span>
+              <input type="number" step="0.1" id="cf-px-chg" value="0" />
+            </label>
+            <label class="field">
+              <span>Liq Cluster Above ($M)</span>
+              <input type="number" step="0.5" id="cf-cluster-above" placeholder="Optional" />
+            </label>
+            <label class="field">
+              <span>Liq Cluster Below ($M)</span>
+              <input type="number" step="0.5" id="cf-cluster-below" placeholder="Optional" />
+            </label>
+            <div class="field check-group">
+              <label class="check-row"><input type="checkbox" id="cf-pa-long" /><span>PA Long: support held / reclaim candle</span></label>
+              <label class="check-row"><input type="checkbox" id="cf-pa-short" /><span>PA Short: resistance rejection candle</span></label>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>Confluence Verdict</h2>
+              <p class="section-sub" id="cf-regime-desc">Funding regime context</p>
+            </div>
+            <span class="signal-tag neutral" id="cf-regime-badge">NEUTRAL</span>
+          </div>
+          <div class="verdict-banner" id="cf-verdict-banner">
+            <div class="verdict-main">
+              <div class="verdict-label" id="cf-verdict-label">NO TRADE</div>
+              <div class="verdict-action" id="cf-verdict-action">No edge. Wait.</div>
+            </div>
+            <div class="verdict-scores mono">
+              <div class="vscore long"><span>LONG</span><strong id="cf-long-score">0/6</strong></div>
+              <div class="vscore short"><span>SHORT</span><strong id="cf-short-score">0/6</strong></div>
+            </div>
+          </div>
+          <div class="checklist-grid">
+            <div>
+              <h3 class="mini-title long-text">Long Checklist</h3>
+              <ul class="check-list" id="cf-long-list"></ul>
+            </div>
+            <div>
+              <h3 class="mini-title short-text">Short Checklist</h3>
+              <ul class="check-list" id="cf-short-list"></ul>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ============ VIEW: POSITION SIZER ============ -->
+    <section class="view" id="view-sizer" role="tabpanel">
+      <div class="two-col sizer-layout">
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>Risk-Based Position Sizer</h2>
+              <p class="section-sub">Defaults match <code>algo_bot/config.py</code> (₹15,000 equity · 1% risk · 10x leverage)</p>
+            </div>
+            <div class="seg-toggle" role="group" aria-label="Equity currency">
+              <button class="seg-btn active" data-curr="INR" id="curr-inr">INR ₹</button>
+              <button class="seg-btn" data-curr="USD" id="curr-usd">USD $</button>
+            </div>
+          </div>
+          <div class="autofill-row">
+            <span class="muted-sm">Auto-fill live levels:</span>
+            <button class="btn-subtle" id="sz-fill-long">Long Plan (ATR)</button>
+            <button class="btn-subtle" id="sz-fill-short">Short Plan (ATR)</button>
+            <button class="btn-subtle" id="sz-fill-struct">Structure S/R</button>
+          </div>
+          <form class="form-grid" id="sizer-form">
+            <label class="field">
+              <span id="sz-equity-label">Account Equity (INR)</span>
+              <input type="number" step="100" id="sz-equity" value="15000" />
+            </label>
+            <label class="field">
+              <span>USD / INR Rate</span>
+              <input type="number" step="0.5" id="sz-fx" value="88" />
+            </label>
+            <label class="field">
+              <span>Risk Per Trade (%)</span>
+              <input type="number" step="0.1" min="0.1" max="20" id="sz-risk" value="1.0" />
+            </label>
+            <label class="field">
+              <span>Leverage (x)</span>
+              <input type="number" step="1" min="1" max="125" id="sz-lev" value="10" />
+            </label>
+            <label class="field">
+              <span>Entry Price</span>
+              <input type="number" step="any" id="sz-entry" placeholder="Live price" />
+            </label>
+            <label class="field">
+              <span>Stop Loss</span>
+              <input type="number" step="any" id="sz-stop" placeholder="SL price" />
+            </label>
+            <label class="field">
+              <span>Take Profit (optional)</span>
+              <input type="number" step="any" id="sz-target" placeholder="TP price" />
+            </label>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>Sizing Output</h2>
+              <p class="section-sub">Isolated liquidation distance ≈ 1 / Leverage</p>
+            </div>
+            <span class="signal-tag neutral" id="sz-side-badge">—</span>
+          </div>
+          <div id="sz-output">
+            <div class="empty-cell">Enter Entry &amp; Stop Loss (or click Auto-fill) to calculate size.</div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ============ VIEW: PAPER BOT ============ -->
+    <section class="view" id="view-paper" role="tabpanel">
+      <div class="kpi-grid" id="paper-kpis">
+        <div class="kpi-card"><span class="kpi-label">Closed Trades</span><span class="kpi-val mono">—</span></div>
+        <div class="kpi-card"><span class="kpi-label">Win Rate</span><span class="kpi-val mono">—</span></div>
+        <div class="kpi-card"><span class="kpi-label">Cumulative PnL</span><span class="kpi-val mono">—</span></div>
+        <div class="kpi-card"><span class="kpi-label">Max Drawdown</span><span class="kpi-val mono">—</span></div>
+        <div class="kpi-card"><span class="kpi-label">Profit Factor</span><span class="kpi-val mono">—</span></div>
+        <div class="kpi-card"><span class="kpi-label">Open Unrealized</span><span class="kpi-val mono">—</span></div>
+      </div>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Paper Trading Equity Curve</h2>
+            <p class="section-sub" id="paper-sync-info">Source: algo_bot/state.json</p>
+          </div>
+          <div class="mono muted-sm" id="paper-best-worst">—</div>
+        </div>
+        <div class="chart-wrap equity-wrap">
+          <canvas id="equity-chart"></canvas>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>Open Paper Positions</h2>
+              <p class="section-sub">Marked-to-market live against Delta Exchange India</p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr><th>Asset</th><th>TF</th><th>Side</th><th>Entry</th><th>Live</th><th>SL / TP</th><th>uPnL%</th><th>Style</th></tr>
+              </thead>
+              <tbody id="open-trades-tbody">
+                <tr><td colspan="8" class="empty-cell">Loading open trades…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>Latest ML Bot Signals</h2>
+              <p class="section-sub">Class probabilities &amp; veto gates from trained joblib models</p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr><th>Asset</th><th>TF</th><th>Side</th><th>Long P</th><th>Short P</th><th>Notes</th></tr>
+              </thead>
+              <tbody id="ml-signals-tbody">
+                <tr><td colspan="6" class="empty-cell">Loading ML signals…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="two-col">
+        <section class="card">
+          <div class="section-head"><h2>Performance Breakdown</h2></div>
+          <div id="breakdown-panel" class="empty-cell">Loading breakdown…</div>
+        </section>
+        <section class="card">
+          <div class="section-head">
+            <h2>Recent Closed Trades</h2>
+            <select id="history-filter" class="select-subtle" aria-label="Filter closed trades by symbol">
+              <option value="ALL">All Assets</option>
+              <option value="BTCUSD">BTCUSD</option>
+              <option value="ETHUSD">ETHUSD</option>
+              <option value="SOLUSD">SOLUSD</option>
+            </select>
+          </div>
+          <div class="table-scroll compact-scroll">
+            <table class="data-table">
+              <thead>
+                <tr><th>Date</th><th>Asset</th><th>TF</th><th>Side</th><th>Entry</th><th>Exit</th><th>PnL%</th></tr>
+              </thead>
+              <tbody id="history-tbody">
+                <tr><td colspan="7" class="empty-cell">Loading history…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Educational signal engine only — not financial advice. Funding &amp; OI describe positioning, not standalone direction.</span>
+      <span class="mono" id="footer-status">Connected · Delta Exchange India API</span>
+    </div>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

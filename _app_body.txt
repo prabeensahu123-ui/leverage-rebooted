@@ -60,7 +60,7 @@ if "symbol" not in st.session_state:
     st.session_state.symbol = "BTCUSD"
 
 st.markdown("### Leverage Signal")
-st.caption("%s IST · HYBRID + PairAlign + EMA_MTF + Volume + ADX" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
+st.caption("%s IST · HYBRID + PairAlign + EMA_MTF + Volume + ADX + News" % now_ist().strftime("%Y-%m-%d %H:%M:%S"))
 cols = st.columns(len(ASSETS))
 for col, sym in zip(cols, ASSETS):
     with col:
@@ -372,6 +372,110 @@ def _color_side(side):
     if side == "HOLD": return "⚪ HOLD"
     return side or "—"
 
+
+# ========== NEWS FILTERS (display only — do not affect Tech) ==========
+COIN_MAP = {
+    "BTCUSD": "bitcoin",
+    "ETHUSD": "ethereum",
+    "SOLUSD": "solana",
+    "XAUTUSD": "pax-gold",
+    "PAXGUSD": "pax-gold",
+}
+CG_ID_MAP = {
+    "BTCUSD": "cg:bitcoin",
+    "ETHUSD": "cg:ethereum",
+    "SOLUSD": "cg:solana",
+    "XAUTUSD": "cg:pax-gold",
+    "PAXGUSD": "cg:pax-gold",
+}
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _news_cv(symbol):
+    """cryptocurrency.cv — free, no key"""
+    try:
+        cat = COIN_MAP.get(symbol, "bitcoin")
+        r = requests.get(
+            "https://cryptocurrency.cv/api/news",
+            params={"category": cat, "limit": 3},
+            timeout=8,
+        )
+        if r.status_code != 200:
+            return "—"
+        arts = r.json().get("articles") or []
+        if not arts:
+            return "Quiet"
+        a = arts[0]
+        sent = (a.get("sentiment") or "").lower()
+        tag = "Bull" if "pos" in sent or "bull" in sent else ("Bear" if "neg" in sent or "bear" in sent else "News")
+        title = (a.get("title") or "")[:40]
+        return "%s: %s" % (tag, title)
+    except Exception:
+        return "—"
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _news_cb(symbol):
+    """Crypto Briefing — needs CB_NEWS_API_KEY in secrets"""
+    try:
+        key = st.secrets.get("CB_NEWS_API_KEY") if hasattr(st, "secrets") else None
+        if not key:
+            return "no key"
+        cg = CG_ID_MAP.get(symbol, "cg:bitcoin")
+        r = requests.get(
+            "https://newsapi.cryptobriefing.com/v1/news",
+            params={"public_id": cg, "limit": 3},
+            headers={"Authorization": "Bearer " + key},
+            timeout=8,
+        )
+        if r.status_code != 200:
+            return "err"
+        items = r.json().get("items") or r.json().get("articles") or []
+        if not items:
+            return "Quiet"
+        it = items[0]
+        sent = (it.get("sentiment") or "neutral").capitalize()
+        imp = it.get("importance") or ""
+        title = (it.get("title") or it.get("headline") or "")[:36]
+        return "%s%s: %s" % (sent, ("/" + str(imp)) if imp else "", title)
+    except Exception:
+        return "—"
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _news_macro():
+    """FXMacroData USD calendar — free, no key. High-impact flag."""
+    try:
+        r = requests.get(
+            "https://api.fxmacrodata.com/v1/calendar/usd",
+            params={"limit": 10},
+            timeout=8,
+        )
+        if r.status_code != 200:
+            return "—"
+        data = r.json()
+        events = data.get("data") or data.get("events") or data if isinstance(data, list) else []
+        now = datetime.now(timezone.utc)
+        high_soon = None
+        for ev in events[:8]:
+            ts = ev.get("announcement_datetime") or ev.get("time") or ev.get("datetime")
+            if not ts:
+                continue
+            try:
+                if isinstance(ts, (int, float)):
+                    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+                else:
+                    dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+            except Exception:
+                continue
+            hours = (dt - now).total_seconds() / 3600.0
+            if -2 <= hours <= 24:
+                name = (ev.get("name") or ev.get("event") or ev.get("title") or "Event")[:28]
+                imp = (ev.get("event_importance") or ev.get("importance") or "").lower()
+                if "high" in imp or hours < 6:
+                    high_soon = "%s (%.0fh)" % (name, hours)
+                    break
+        return high_soon if high_soon else "Quiet"
+    except Exception:
+        return "—"
+
 def build_tf_row(symbol, tf_key):
     cfg = CONF_TFS[tf_key]
     candles = fetch_candles(symbol, cfg["resolution"], cfg["days"])
@@ -407,6 +511,9 @@ def build_tf_row(symbol, tf_key):
     if adx_val is not None:
         strength = "strong" if adx_val > 25 else ("mod" if adx_val > 18 else "weak")
         adx_disp = "%.1f (%s)" % (adx_val, strength)
+    news_cv = _news_cv(symbol)
+    news_cb = _news_cb(symbol)
+    news_macro = _news_macro()
     return {
         "TF": cfg["label"],
         "Chg%": round(chg, 2) if chg is not None else "—",
@@ -417,6 +524,9 @@ def build_tf_row(symbol, tf_key):
         "Vol@Cross": vol_conf,
         "OI+Price": oi_conf.replace("_", " "),
         "ADX": adx_disp,
+        "News_CV": news_cv,
+        "News_CB": news_cb,
+        "News_Macro": news_macro,
         "Tech": _color_side(tech),
         "PairAlign": pair_col,
         "Conf%": conf_pct,
@@ -428,7 +538,7 @@ ticker = fetch_ticker(symbol)
 price = float(ticker.get("mark_price") or ticker.get("close") or 0)
 st.metric(LABELS.get(symbol, symbol), "{:,.2f}".format(price) if price else "—")
 
-st.markdown("#### Multi-TF Confluence (HYBRID + PairAlign + EMA_MTF + ADX)")
+st.markdown("#### Multi-TF Confluence (HYBRID + PairAlign + EMA_MTF + ADX + News)")
 rows = [build_tf_row(symbol, tf) for tf in ["15m", "1h", "4h"]]
 st.dataframe(rows, use_container_width=True, hide_index=True)
 
@@ -500,7 +610,7 @@ if history:
 else:
     st.caption("No paper trade history yet")
 
-st.caption("HYBRID + PairAlign + EMA_MTF + Volume Chart + ADX regime filter (dampen <18, boost >25) + 4h bias hierarchy · Tech logic preserved")
+st.caption("HYBRID + PairAlign + EMA_MTF + Volume + ADX + News_CV/News_CB/News_Macro (display only) · Tech logic preserved")
 if st.button("Refresh", use_container_width=True):
     st.cache_data.clear()
     st.rerun()

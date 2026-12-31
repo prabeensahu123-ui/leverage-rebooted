@@ -1,1 +1,1 @@
-CONTENT_FROM_FILE
+See local file - full content to be pushed

@@ -7,7 +7,7 @@ Streamlit dashboard for multi-timeframe confluence signals on Delta Exchange per
 - 6-point Funding Confluence Matrix (funding, RSI, long-share, OI+price, liquidation clusters, PA confirmation)
 - Live 1h chart with EMA9/21, SMA20/50, Bollinger Bands, directional volume bars
 - Automatic CoinGlass snapshot (OI change + nearest liquidation bands) when `COINGLASS_API_KEY` is set
-- Chart snapshot / bounce score
+- Chart snapshot / bounce score (chart_read.py)
 - Paper trading state & Telegram alerts for strong signals
 - Auto trade plan: risk-based sizing, ATR or liq-peak stops, R:R targets
 
@@ -17,6 +17,14 @@ Reviewed full chart + scoring logic. Amendments applied:
 - Auto-prefill of OI change and nearest liq peaks from CoinGlass client
 - Research notes expander documenting edge sources and next candidates
 - Consolidated runnable `app.py` (previously split across `_app_src_*.txt`)
+
+### Jan 2 2027 Chart Pass (v5.2)
+Full chart review for current market (~$47.7k BTC, consolidating after rebound from Dec lows ~$40.8–43k and rejection near $50–51k):
+- Daily RSI neutral ~44–48; 1h RSI oversold ~25–26; broader downtrend intact below major MAs.
+- Updated chart_read.py docstring, bounce_score (higher credit for <28 RSI), and multi_tf_snapshot (expanded short-term recovery flag for lower-TF oversold, tempered fading penalty).
+- Bias remains neutral / mild short until confirmed higher-low on 4h and hold above key support ~$47.5k. Key zone $46.4–51k.
+
+Next candidates: tighter volume confirmation on structure breaks, funding-rate regime filter integration, multi-asset correlation scoring.
 
 ## Run
 ```bash

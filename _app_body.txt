@@ -268,15 +268,25 @@ def _tech_score_parts(chg, rsi, trend, macd, cross="—", pvt="—", vol_conf="�
             score = int(score * 0.4)  # dampen in ranging market
     return score
 
-def _tech_decision(score, tf=None, adx_val=None):
-    # In chop (low ADX) require stronger raw score
+def _tech_decision(score, tf=None, adx_val=None, cross="—", vol_conf="—", oi_conf="—"):
+    # Phase 4: higher short bar + confirmation gate (restore Phase 1/2 short selectivity)
+    # Long side unchanged from Phase 3
     thresh_long = 3
-    thresh_short = -2
+    thresh_short = -3          # was -2
     if adx_val is not None and adx_val < 18:
         thresh_long = 5
-        thresh_short = -4
+        thresh_short = -5      # was -4
+    # Short confirmation gate: need at least one strong bearish confirmation
+    has_short_confirm = (
+        cross == "bear_cross"
+        or oi_conf == "strong_short"
+        or (cross == "bear_cross" and vol_conf == "strong")
+    )
     if score <= thresh_short:
-        return "SHORT"
+        if has_short_confirm:
+            return "SHORT"
+        else:
+            return "HOLD"   # score ok but no clean confirmation
     if score >= thresh_long:
         return "LONG"
     if score >= 2 and tf == "4h" and (adx_val is None or adx_val >= 18):
@@ -292,7 +302,11 @@ def _confidence_pct(score, cross="—", vol_conf="—", oi_conf="—", side="HOL
     if oi_conf in ("strong_long", "strong_short"): base += 7
     elif oi_conf == "weak": base -= 4
     if side == "SHORT":
-        base += 10
+        # Phase 4: conditional short boost (was flat +10)
+        if cross == "bear_cross" or oi_conf == "strong_short" or vol_conf == "strong":
+            base += 6
+        else:
+            base += 2
         if tf == "4h": base += 8
         elif tf == "1h": base += 4
         elif tf == "15m": base -= 2
@@ -498,7 +512,7 @@ def build_tf_row(symbol, tf_key):
         except Exception:
             adx_val = None
     raw = _tech_score_parts(chg, rsi, trend, macd, cross, pvt, vol_conf, oi_conf, adx_val=adx_val)
-    tech = _tech_decision(raw, tf=cfg["label"], adx_val=adx_val)
+    tech = _tech_decision(raw, tf=cfg["label"], adx_val=adx_val, cross=cross, vol_conf=vol_conf, oi_conf=oi_conf)
     conf_pct = _confidence_pct(raw, cross, vol_conf, oi_conf, side=tech, tf=cfg["label"], adx_val=adx_val)
     last_price = closes[-1] if closes else None
     atr = _atr(candles)
@@ -610,7 +624,7 @@ if history:
 else:
     st.caption("No paper trade history yet")
 
-st.caption("HYBRID + PairAlign + EMA_MTF + Volume + ADX + News_CV/News_CB/News_Macro (display only) · Tech logic preserved")
+st.caption("Phase 4 HYBRID: higher short bar + confirmation gate · Longs unchanged · News display only")
 if st.button("Refresh", use_container_width=True):
     st.cache_data.clear()
     st.rerun()

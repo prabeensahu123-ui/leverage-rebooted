@@ -32,14 +32,14 @@ TIMEFRAMES = {
 K_PROFIT = 2.0
 K_STOP = 1.5
 
-# LEARNING MODE — lower bar so paper bot actually opens trades
+# LEARNING MODE — even lower bar for more data collection
 PAPER_LEARNING_MODE = True
-MIN_BUY_PROBA = 0.45
-MIN_SELL_PROBA = 0.45
-MIN_EDGE = 0.05
+MIN_BUY_PROBA = 0.38          # was 0.45
+MIN_SELL_PROBA = 0.38         # was 0.45
+MIN_EDGE = 0.02               # was 0.05
 
 FORCE_DAILY_TRIAL = True
-MIN_TRIAL_PROBA = 0.42
+MIN_TRIAL_PROBA = 0.35        # was 0.42
 CLOSE_TRIAL_AGAINST_SMA = False
 
 ROUND_TRIP_COST_PCT = 0.00118

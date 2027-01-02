@@ -405,12 +405,12 @@ CG_ID_MAP = {
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _news_cv(symbol):
-    """cryptocurrency.cv — free, no key. Never raises."""
+    """cryptocurrency.cv — free, no key. Prefer English titles. Never raises."""
     try:
         cat = COIN_MAP.get(symbol, "bitcoin")
         r = requests.get(
             "https://cryptocurrency.cv/api/news",
-            params={"category": cat, "limit": 3},
+            params={"category": cat, "limit": 10},
             timeout=8,
         )
         if r.status_code != 200:
@@ -418,12 +418,25 @@ def _news_cv(symbol):
         arts = r.json().get("articles") or []
         if not arts:
             return "Quiet"
-        a = arts[0]
-        sent = (a.get("sentiment") or "").lower()
+        # Prefer English: skip titles with CJK characters
+        def is_english(t):
+            if not t:
+                return False
+            cjk = sum(1 for c in t if "\u4e00" <= c <= "\u9fff" or "\u3040" <= c <= "\u30ff" or "\uac00" <= c <= "\ud7af")
+            return cjk < 2
+        chosen = None
+        for a in arts:
+            title = a.get("title") or ""
+            if is_english(title):
+                chosen = a
+                break
+        if not chosen:
+            chosen = arts[0]
+        sent = (chosen.get("sentiment") or "").lower()
         tag = "Bull" if "pos" in sent or "bull" in sent else ("Bear" if "neg" in sent or "bear" in sent else "News")
-        title = (a.get("title") or "")[:40]
+        title = (chosen.get("title") or "")[:40]
         return "%s: %s" % (tag, title)
-    except Exception as e:
+    except Exception:
         return "CV err"
 
 @st.cache_data(ttl=300, show_spinner=False)
